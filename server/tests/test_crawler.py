@@ -65,7 +65,7 @@ class TestFetchLinkedScriptsErrorSurfacing:
             },
         )
 
-        findings, errors = crawler_module.fetch_linked_scripts(
+        findings, errors, _candidates = crawler_module.fetch_linked_scripts(
             soup, "https://example.com/"
         )
 
@@ -83,7 +83,7 @@ class TestFetchLinkedScriptsErrorSurfacing:
             lambda code, content_type="html", model=None: {"results": []},
         )
 
-        findings, errors = crawler_module.fetch_linked_scripts(
+        findings, errors, _candidates = crawler_module.fetch_linked_scripts(
             soup, "https://example.com/"
         )
 

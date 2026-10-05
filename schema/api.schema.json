@@ -207,6 +207,53 @@
       ],
       "additionalProperties": false
     },
+    "PrefilterCandidate": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ]
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "description",
+        "kind",
+        "line",
+        "recommendation",
+        "rule_id",
+        "severity",
+        "snippet",
+        "source"
+      ],
+      "additionalProperties": false
+    },
     "Site": {
       "properties": {
         "code_analysis": {
@@ -245,6 +292,12 @@
         "path": {
           "type": "string"
         },
+        "prefilter_candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PrefilterCandidate"
+          }
+        },
         "response_headers": {
           "type": "array",
           "items": {
@@ -261,6 +314,7 @@
         "html_content",
         "links",
         "path",
+        "prefilter_candidates",
         "response_headers"
       ],
       "additionalProperties": false

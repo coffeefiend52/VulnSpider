@@ -30,6 +30,7 @@ const samplePage = {
   response_headers: [],
   code_analysis: [],
   code_analysis_errors: [],
+  prefilter_candidates: [],
   header_analysis: [],
   cookie_analysis: [],
 };

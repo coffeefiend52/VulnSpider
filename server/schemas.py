@@ -101,6 +101,17 @@ class CookieFinding(Schema):
     issues = fields.List(fields.Nested(CookieIssue), required=True)
 
 
+class PrefilterCandidate(Schema):
+    source = fields.Str(required=True)
+    rule_id = fields.Str(required=True)
+    kind = fields.Str(required=True)
+    severity = fields.Str(required=True, validate=_SEVERITY)
+    line = fields.Int(required=True)
+    snippet = fields.Str(required=True)
+    description = fields.Str(required=True)
+    recommendation = fields.Str(required=True)
+
+
 class Site(Schema):
     path = fields.Str(required=True)
     html_content = fields.Str(required=True)
@@ -110,6 +121,7 @@ class Site(Schema):
     response_headers = fields.List(fields.Str(), required=True)
     code_analysis = fields.List(fields.Nested(CodeFinding), required=True)
     code_analysis_errors = fields.List(fields.Nested(CodeAnalysisError), required=True)
+    prefilter_candidates = fields.List(fields.Nested(PrefilterCandidate), required=True)
     header_analysis = fields.List(fields.Nested(HeaderFinding), required=True)
     cookie_analysis = fields.List(fields.Nested(CookieFinding), required=True)
 

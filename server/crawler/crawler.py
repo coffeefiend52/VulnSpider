@@ -1,6 +1,7 @@
 import base64
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict
 
 import requests
 from bs4 import BeautifulSoup
@@ -9,6 +10,7 @@ from urllib.parse import urlparse, urljoin
 from analysis.code_analysis import scan_code_for_vulnerabilities, OLLAMA_MODEL
 from analysis.cookie_analysis import analyze_cookies_from_response
 from analysis.header_analysis import analyze_headers
+from analysis.prefilter_rules import HTML, JS, run_rules
 from crawler.robots_utils import fetch_robots_txt, is_disallowed
 from crawler.ssl_utils import get_ssl_certificate
 from crawler.url_utils import categorize_url, safe_get
@@ -26,13 +28,14 @@ _ROUTER_TO_TAGS = {'router-link', 'link', 'navlink'}
 def fetch_linked_scripts(soup, page_url, headers=None, model=OLLAMA_MODEL):
     """Fetch and scan same-domain JS files referenced by <script src>.
 
-    Returns a (findings, errors) tuple — *errors* holds one entry per script
-    whose LLM scan failed (e.g. a timeout or malformed model response), so
-    callers can surface it instead of treating the script as clean.
+    Returns (findings, errors, candidates). *errors* holds one entry per script
+    whose LLM scan failed, so callers can surface it instead of treating the
+    script as clean. *candidates* are pre-filter hits tagged with the script path.
     """
     parsed_page = urlparse(page_url)
     results = []
     errors = []
+    candidates = []
 
     for tag in soup.find_all('script', src=True):
         src = tag['src']
@@ -53,10 +56,18 @@ def fetch_linked_scripts(soup, page_url, headers=None, model=OLLAMA_MODEL):
             for finding in findings:
                 finding["source"] = parsed_src.path
             results.extend(findings)
+            candidates.extend(
+                _candidate_dict(c, parsed_src.path)
+                for c in run_rules(js_response.text, JS)
+            )
         except requests.RequestException as e:
             logger.warning("Failed to fetch linked script %s: %s", full_url, e)
 
-    return results, errors
+    return results, errors, candidates
+
+
+def _candidate_dict(candidate, source):
+    return {"source": source, **asdict(candidate)}
 
 
 def process_page(url, headers=None, model=OLLAMA_MODEL):
@@ -70,10 +81,14 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
 
     html_scan = scan_code_for_vulnerabilities(raw_html, model=model)
     html_findings = html_scan.get("results", [])
-    script_findings, code_analysis_errors = fetch_linked_scripts(soup, url, headers=headers, model=model)
+    script_findings, code_analysis_errors, script_candidates = fetch_linked_scripts(
+        soup, url, headers=headers, model=model
+    )
 
     if "error" in html_scan:
         code_analysis_errors.insert(0, {"source": "page", "message": html_scan["error"]})
+
+    prefilter_candidates = [_candidate_dict(c, "page") for c in run_rules(raw_html, HTML)]
 
     page_data = {
         "path": parsed_url.path or "/",
@@ -82,6 +97,7 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
         "response_headers": [f"{k}: {v}" for k, v in response.headers.items()],
         "code_analysis": html_findings + script_findings,
         "code_analysis_errors": code_analysis_errors,
+        "prefilter_candidates": prefilter_candidates + script_candidates,
         "header_analysis": analyze_headers(dict(response.headers)),
         "cookie_analysis": analyze_cookies_from_response(response),
     }

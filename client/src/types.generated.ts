@@ -13,6 +13,7 @@ export interface Site {
   html_content: string;
   links: Link[];
   path: string;
+  prefilter_candidates: PrefilterCandidate[];
   response_headers: string[];
 }
 export interface CodeFinding {
@@ -60,6 +61,16 @@ export interface HeaderFinding {
 export interface Link {
   link: string;
   type: 'absolute' | 'relative';
+}
+export interface PrefilterCandidate {
+  description: string;
+  kind: string;
+  line: number;
+  recommendation: string;
+  rule_id: string;
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
+  snippet: string;
+  source: string;
 }
 export interface SseDoneEvent {
   certificate: {

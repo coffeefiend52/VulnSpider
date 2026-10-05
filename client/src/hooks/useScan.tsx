@@ -82,6 +82,9 @@ export function useScan() {
                 code_analysis_errors: Array.isArray(event.page.code_analysis_errors)
                   ? event.page.code_analysis_errors
                   : [],
+                prefilter_candidates: Array.isArray(event.page.prefilter_candidates)
+                  ? event.page.prefilter_candidates
+                  : [],
                 header_analysis: Array.isArray(event.page.header_analysis)
                   ? event.page.header_analysis
                   : [],

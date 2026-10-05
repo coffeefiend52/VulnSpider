@@ -23,6 +23,7 @@ def _valid_page(path="/"):
         "response_headers": [],
         "code_analysis": [],
         "code_analysis_errors": [],
+        "prefilter_candidates": [],
         "header_analysis": [],
         "cookie_analysis": [],
     }
@@ -119,3 +120,92 @@ class TestCrawlEndpoint:
         response = client.post("/crawl", json={"url": "ftp://example.com"})
 
         assert response.status_code == 400
+
+
+class TestChecklistEndpoints:
+    def _seed_scan(self, monkeypatch):
+        def fake_crawl_website_stream(url, base_url, **kwargs):
+            page = _valid_page()
+            page["prefilter_candidates"] = [
+                {
+                    "source": "page",
+                    "rule_id": "dom-innerhtml",
+                    "kind": "dom-sink",
+                    "severity": "high",
+                    "line": 1,
+                    "snippet": "el.innerHTML = x;",
+                    "description": "sink",
+                    "recommendation": "fix",
+                }
+            ]
+            yield {"type": "page", "page": page}
+            yield {"type": "done", "certificate": None, "robots_txt": None}
+
+        monkeypatch.setattr(
+            app_module, "crawl_website_stream", fake_crawl_website_stream
+        )
+
+    def test_crawl_persists_the_scan_and_its_checklist(self, client, monkeypatch):
+        self._seed_scan(monkeypatch)
+
+        client.post("/crawl", json={"url": "https://ctf.example"}).get_data()
+
+        (target,) = client.get("/targets").get_json()["targets"]
+        assert target["base_url"] == "https://ctf.example"
+        (scan,) = client.get(f"/targets/{target['id']}/scans").get_json()["scans"]
+        assert scan["status"] == "complete"
+
+        items = client.get(f"/targets/{target['id']}/checklist").get_json()["items"]
+        assert [i["kind"] for i in items] == ["dom-sink"]
+
+    def test_patch_updates_status_and_notes(self, client, monkeypatch):
+        self._seed_scan(monkeypatch)
+        client.post("/crawl", json={"url": "https://ctf.example"}).get_data()
+        target_id = client.get("/targets").get_json()["targets"][0]["id"]
+        fingerprint = client.get(f"/targets/{target_id}/checklist").get_json()["items"][
+            0
+        ]["fingerprint"]
+
+        response = client.patch(
+            f"/targets/{target_id}/checklist/{fingerprint}",
+            json={"status": "confirmed", "notes": "payload fired"},
+        )
+        assert response.status_code == 200
+
+        (item,) = client.get(
+            f"/targets/{target_id}/checklist?status=confirmed"
+        ).get_json()["items"]
+        assert item["notes"] == "payload fired"
+
+    def test_patch_rejects_invalid_status(self, client, monkeypatch):
+        self._seed_scan(monkeypatch)
+        client.post("/crawl", json={"url": "https://ctf.example"}).get_data()
+        target_id = client.get("/targets").get_json()["targets"][0]["id"]
+        fingerprint = client.get(f"/targets/{target_id}/checklist").get_json()["items"][
+            0
+        ]["fingerprint"]
+
+        response = client.patch(
+            f"/targets/{target_id}/checklist/{fingerprint}", json={"status": "maybe"}
+        )
+        assert response.status_code == 400
+
+    def test_patch_unknown_item_is_404(self, client):
+        response = client.patch(
+            "/targets/1/checklist/missing", json={"status": "fixed"}
+        )
+        assert response.status_code == 404
+
+    def test_markdown_export_is_served_as_markdown(self, client, monkeypatch):
+        self._seed_scan(monkeypatch)
+        client.post("/crawl", json={"url": "https://ctf.example"}).get_data()
+        target_id = client.get("/targets").get_json()["targets"][0]["id"]
+
+        response = client.get(f"/targets/{target_id}/checklist.md")
+
+        assert response.status_code == 200
+        assert response.mimetype == "text/markdown"
+        assert "# Checklist for https://ctf.example" in response.get_data(as_text=True)
+
+    def test_markdown_export_for_unknown_target_is_404(self, client):
+        assert client.get("/targets/999/checklist.md").status_code == 404

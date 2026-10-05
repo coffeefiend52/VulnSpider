@@ -11,6 +11,7 @@ from marshmallow import Schema, fields, ValidationError, post_load
 from analysis.code_analysis import OLLAMA_BASE_URL, OLLAMA_MODEL
 from crawler.crawler import crawl_website_stream
 from crawler.url_utils import _is_ssrf_safe
+import db
 from schemas import SSE_EVENT_SCHEMAS, ModelsResponse
 
 
@@ -25,6 +26,8 @@ app = Flask(__name__)
 _cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://localhost:4000").split(",") if o.strip()]
 # Match all routes so /models and any future endpoints are also covered
 CORS(app, resources={r"/*": {"origins": _cors_origins}})
+
+db.init_db()
 
 
 class CrawlRequestSchema(Schema):
@@ -82,7 +85,16 @@ def crawl():
     except ValidationError as err:
         return jsonify({"error": err.messages}), 400
 
+    options = {
+        "max_pages": params["max_pages"],
+        "max_depth": params["max_depth"],
+        "respect_robots": params["respect_robots"],
+        "model": params["model"],
+    }
+
     def generate():
+        pages = []
+        status = "failed"
         try:
             for event in crawl_website_stream(
                 params["url"],
@@ -93,10 +105,18 @@ def crawl():
                 respect_robots=params["respect_robots"],
                 model=params["model"],
             ):
+                if event["type"] == "page":
+                    pages.append(event["page"])
                 yield f"data: {json.dumps(_validate_sse_event(event))}\n\n"
+            status = "complete"
         except Exception as e:
             error_event = _validate_sse_event({"type": "error", "message": str(e)})
             yield f"data: {json.dumps(error_event)}\n\n"
+        finally:
+            try:
+                db.record_scan(params["base_url"], options, pages, status)
+            except Exception:
+                logger.exception("Failed to record scan for %s", params["base_url"])
 
     return Response(
         stream_with_context(generate()),
@@ -120,6 +140,48 @@ def list_models():
     except http_client.RequestException as e:
         logger.warning("Failed to reach Ollama API: %s", e)
         return jsonify({"error": "Could not reach Ollama API", "models": [], "default": OLLAMA_MODEL}), 502
+
+
+@app.route('/targets', methods=['GET'])
+def get_targets():
+    return jsonify({"targets": db.list_targets()}), 200
+
+
+@app.route('/targets/<int:target_id>/scans', methods=['GET'])
+def get_scans(target_id):
+    return jsonify({"scans": db.list_scans(target_id)}), 200
+
+
+@app.route('/targets/<int:target_id>/checklist', methods=['GET'])
+def get_checklist(target_id):
+    items = db.list_checklist(target_id, status=request.args.get("status"))
+    return jsonify({"items": items}), 200
+
+
+@app.route('/targets/<int:target_id>/checklist/<fingerprint>', methods=['PATCH'])
+def patch_checklist_item(target_id, fingerprint):
+    body = request.get_json(silent=True) or {}
+    try:
+        updated = db.update_checklist_item(
+            target_id,
+            fingerprint,
+            status=body.get("status"),
+            notes=body.get("notes"),
+        )
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if not updated:
+        return jsonify({"error": "item not found, or nothing to update"}), 404
+    return jsonify({"ok": True}), 200
+
+
+@app.route('/targets/<int:target_id>/checklist.md', methods=['GET'])
+def export_checklist(target_id):
+    try:
+        markdown = db.export_checklist_markdown(target_id)
+    except KeyError:
+        return jsonify({"error": "target not found"}), 404
+    return Response(markdown, mimetype="text/markdown")
 
 
 @app.route('/health', methods=['GET'])
