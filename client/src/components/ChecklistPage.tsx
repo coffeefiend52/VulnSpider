@@ -1,0 +1,220 @@
+import { useEffect, useState } from 'react';
+import {
+  Badge,
+  Button,
+  Group,
+  Paper,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  Title,
+} from '@mantine/core';
+import { IconDownload } from '@tabler/icons-react';
+import { API_URL } from '../api';
+import type { ChecklistItem, Scan, Target } from '../types';
+import { SeverityBadge } from './SeverityBadge';
+
+type Status = ChecklistItem['status'];
+
+const STATUS_OPTIONS: { value: Status; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'confirmed', label: 'Confirmed' },
+  { value: 'false_positive', label: 'False positive' },
+  { value: 'fixed', label: 'Fixed' },
+];
+
+const FILTER_OPTIONS = [{ value: '', label: 'All statuses' }, ...STATUS_OPTIONS];
+
+async function getJson<T>(path: string): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`);
+  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+  return response.json() as Promise<T>;
+}
+
+export function ChecklistPage() {
+  const [targets, setTargets] = useState<Target[]>([]);
+  const [targetId, setTargetId] = useState<number | null>(null);
+  const [scans, setScans] = useState<Scan[]>([]);
+  const [items, setItems] = useState<ChecklistItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getJson<{ targets: Target[] }>('/targets')
+      .then(({ targets }) => {
+        setTargets(targets);
+        if (targets.length > 0) setTargetId(targets[0].id);
+      })
+      .catch((e: Error) => setError(e.message));
+  }, []);
+
+  useEffect(() => {
+    if (targetId === null) return;
+    Promise.all([
+      getJson<{ scans: Scan[] }>(`/targets/${targetId}/scans`),
+      getJson<{ items: ChecklistItem[] }>(`/targets/${targetId}/checklist`),
+    ])
+      .then(([scanResponse, checklistResponse]) => {
+        setScans(scanResponse.scans);
+        setItems(checklistResponse.items);
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [targetId]);
+
+  const saveItem = async (fingerprint: string, body: Partial<Pick<ChecklistItem, 'status' | 'notes'>>) => {
+    const response = await fetch(`${API_URL}/targets/${targetId}/checklist/${fingerprint}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) setError(`Could not save change (${response.status})`);
+  };
+
+  const updateLocal = (fingerprint: string, patch: Partial<ChecklistItem>) =>
+    setItems((prev) =>
+      prev.map((item) => (item.fingerprint === fingerprint ? { ...item, ...patch } : item)),
+    );
+
+  const handleStatusChange = (item: ChecklistItem, status: Status) => {
+    updateLocal(item.fingerprint, { status });
+    void saveItem(item.fingerprint, { status });
+  };
+
+  const handleNotesChange = (fingerprint: string, notes: string) =>
+    updateLocal(fingerprint, { notes });
+
+  const handleNotesBlur = (item: ChecklistItem) => {
+    void saveItem(item.fingerprint, { notes: item.notes });
+  };
+
+  const visibleItems = statusFilter ? items.filter((i) => i.status === statusFilter) : items;
+
+  if (targets.length === 0 && !error) {
+    return (
+      <Text c="dimmed" ta="center" mt="xl">
+        No targets yet. Run a scan and its checklist will appear here.
+      </Text>
+    );
+  }
+
+  return (
+    <div className="checklist-page">
+      <Stack gap="md">
+        <Group align="flex-end" justify="space-between" wrap="wrap">
+          <Select
+            allowDeselect={false}
+            data={targets.map((t) => ({
+              value: String(t.id),
+              label: `${t.base_url} (${t.scan_count} scan${t.scan_count === 1 ? '' : 's'})`,
+            }))}
+            label="Target"
+            onChange={(v) => setTargetId(v ? Number(v) : null)}
+            value={targetId === null ? null : String(targetId)}
+            w={360}
+          />
+          {targetId !== null && (
+            <Button
+              component="a"
+              href={`${API_URL}/targets/${targetId}/checklist.md`}
+              leftSection={<IconDownload size={16} />}
+              rel="noopener"
+              target="_blank"
+              variant="light"
+            >
+              Export markdown
+            </Button>
+          )}
+        </Group>
+
+        {error && (
+          <Text c="red" size="sm">
+            {error}
+          </Text>
+        )}
+
+        {scans.length > 0 && (
+          <Paper p="sm" radius="md" withBorder>
+            <Text fw={600} mb="xs" size="sm">
+              Scans
+            </Text>
+            <Stack gap={4}>
+              {scans.map((scan) => (
+                <Group gap="sm" key={scan.id}>
+                  <Badge
+                    color={scan.status === 'complete' ? 'teal' : scan.status === 'failed' ? 'red' : 'blue'}
+                    size="sm"
+                    variant="light"
+                  >
+                    {scan.status}
+                  </Badge>
+                  <Text size="sm">{new Date(scan.started_at).toLocaleString()}</Text>
+                  <Text c="dimmed" size="xs">
+                    max {scan.options.max_pages as number} pages, depth{' '}
+                    {(scan.options.max_depth as number | null) ?? 'unlimited'}
+                  </Text>
+                </Group>
+              ))}
+            </Stack>
+          </Paper>
+        )}
+
+        <Group justify="space-between">
+          <Title order={4}>Checklist</Title>
+          <Select
+            allowDeselect={false}
+            data={FILTER_OPTIONS}
+            onChange={(v) => setStatusFilter(v ?? '')}
+            size="sm"
+            value={statusFilter}
+            w={200}
+          />
+        </Group>
+
+        {visibleItems.length === 0 ? (
+          <Text c="dimmed" ta="center" mt="md">
+            {items.length === 0 ? 'No checklist items for this target yet.' : 'Nothing matches this filter.'}
+          </Text>
+        ) : (
+          <Stack gap="sm">
+            {visibleItems.map((item) => (
+              <Paper key={item.fingerprint} p="md" radius="md" withBorder>
+                <Group align="flex-start" justify="space-between" wrap="nowrap">
+                  <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+                    <Group gap="xs">
+                      <SeverityBadge severity={item.severity} />
+                      <Text fw={600} size="sm" style={{ wordBreak: 'break-word' }}>
+                        {item.title}
+                      </Text>
+                    </Group>
+                    <Text c="dimmed" size="xs">
+                      {item.page_path} · {item.kind}
+                    </Text>
+                    <Textarea
+                      autosize
+                      minRows={1}
+                      onBlur={() => handleNotesBlur(item)}
+                      onChange={(e) => handleNotesChange(item.fingerprint, e.currentTarget.value)}
+                      placeholder="Notes"
+                      size="xs"
+                      value={item.notes}
+                    />
+                  </Stack>
+                  <Select
+                    allowDeselect={false}
+                    aria-label={`Status for ${item.title}`}
+                    data={STATUS_OPTIONS}
+                    onChange={(v) => v && handleStatusChange(item, v as Status)}
+                    size="xs"
+                    value={item.status}
+                    w={160}
+                  />
+                </Group>
+              </Paper>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </div>
+  );
+}

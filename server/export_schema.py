@@ -12,11 +12,14 @@ import os
 from marshmallow_jsonschema import JSONSchema
 
 from schemas import (
+    ChecklistResponse,
     ModelsResponse,
+    ScansResponse,
     Site,
     SseDoneEvent,
     SseErrorEvent,
     SsePageEvent,
+    TargetsResponse,
 )
 
 # Every top-level entity the client needs a generated type for. Anything they
@@ -28,6 +31,9 @@ _ENTRY_POINTS = {
     "SseDoneEvent": SseDoneEvent,
     "SseErrorEvent": SseErrorEvent,
     "ModelsResponse": ModelsResponse,
+    "TargetsResponse": TargetsResponse,
+    "ScansResponse": ScansResponse,
+    "ChecklistResponse": ChecklistResponse,
 }
 
 # Site is deliberately excluded from the root "properties" below (though its
@@ -55,8 +61,12 @@ def _clean(node):
       ref resolution.
     """
     if isinstance(node, dict):
-        node.pop("title", None)
-        node.pop("enumNames", None)
+        # Only drop keyword values. A field named "title" is a key whose value
+        # is a schema dict, and must survive.
+        if isinstance(node.get("title"), str):
+            del node["title"]
+        if isinstance(node.get("enumNames"), list):
+            del node["enumNames"]
         if "$ref" in node:
             for key in [k for k in node if k != "$ref"]:
                 del node[key]

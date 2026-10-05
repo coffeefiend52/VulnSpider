@@ -475,6 +475,176 @@
         "models"
       ],
       "additionalProperties": false
+    },
+    "Target": {
+      "properties": {
+        "base_url": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "scan_count": {
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "required": [
+        "base_url",
+        "created_at",
+        "id",
+        "scan_count"
+      ],
+      "additionalProperties": false
+    },
+    "TargetsResponse": {
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Target"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "targets"
+      ],
+      "additionalProperties": false
+    },
+    "Scan": {
+      "properties": {
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "complete",
+            "failed"
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "finished_at",
+        "id",
+        "options",
+        "started_at",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ScansResponse": {
+      "properties": {
+        "scans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Scan"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "scans"
+      ],
+      "additionalProperties": false
+    },
+    "ChecklistItem": {
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "first_seen_scan_id": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "last_seen_scan_id": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "page_path": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "confirmed",
+            "false_positive",
+            "fixed"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "fingerprint",
+        "first_seen_scan_id",
+        "kind",
+        "last_seen_scan_id",
+        "notes",
+        "page_path",
+        "severity",
+        "status",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "ChecklistResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChecklistItem"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
     }
   },
   "type": "object",
@@ -490,6 +660,15 @@
     },
     "ModelsResponse": {
       "$ref": "#/definitions/ModelsResponse"
+    },
+    "TargetsResponse": {
+      "$ref": "#/definitions/TargetsResponse"
+    },
+    "ScansResponse": {
+      "$ref": "#/definitions/ScansResponse"
+    },
+    "ChecklistResponse": {
+      "$ref": "#/definitions/ChecklistResponse"
     }
   }
 }

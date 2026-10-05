@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Badge, Button, Divider, Group, ScrollArea, Stack, Text, Title } from '@mantine/core';
-import { IconCode, IconFileText, IconSearch, IconShieldCheck } from '@tabler/icons-react';
+import { IconCheckbox, IconCode, IconFileText, IconSearch, IconShieldCheck } from '@tabler/icons-react';
 
 import './App.css';
+import { ChecklistPage } from './components/ChecklistPage';
 import { CodeView } from './components/CodeView';
 import { FindingsView } from './components/FindingsView';
 import { OverallStats } from './components/OverallStats';
@@ -12,20 +13,58 @@ import { ScanForm } from './components/ScanForm';
 import { useScan } from './hooks/useScan';
 import type { ViewMode } from './types';
 
+type Page = 'scan' | 'checklist';
+
 function App() {
   const { scanData, selectedPath, setSelectedPath, loading, scanProgress, startScan, reset } =
     useScan();
   const [viewMode, setViewMode] = useState<ViewMode>('findings');
+  const [page, setPage] = useState<Page>('scan');
+
+  const header = (
+    <header className="app-header">
+      <Group gap="xs" h="100%" px="md" justify="space-between" wrap="nowrap" style={{ flex: 1 }}>
+        <Group gap="xs">
+          <IconShieldCheck size={24} />
+          <Title order={3}>Web Vulnerability Scanner</Title>
+        </Group>
+        <Group gap="xs">
+          <Button
+            leftSection={<IconSearch size={16} />}
+            onClick={() => setPage('scan')}
+            size="sm"
+            variant={page === 'scan' ? 'filled' : 'light'}
+          >
+            Scan
+          </Button>
+          <Button
+            leftSection={<IconCheckbox size={16} />}
+            onClick={() => setPage('checklist')}
+            size="sm"
+            variant={page === 'checklist' ? 'filled' : 'light'}
+          >
+            Checklist
+          </Button>
+        </Group>
+      </Group>
+    </header>
+  );
+
+  if (page === 'checklist') {
+    return (
+      <div className="app">
+        {header}
+        <main className="app-main">
+          <ChecklistPage />
+        </main>
+      </div>
+    );
+  }
 
   if (!scanData) {
     return (
       <div className="app">
-        <header className="app-header">
-          <Group gap="xs" h="100%" px="md">
-            <IconShieldCheck size={24} />
-            <Title order={3}>Web Vulnerability Scanner</Title>
-          </Group>
-        </header>
+        {header}
         <main className="app-main app-main--centered">
           <ScanForm loading={loading} onScan={startScan} />
         </main>
@@ -38,12 +77,7 @@ function App() {
   if (!selectedSite) {
     return (
       <div className="app">
-        <header className="app-header">
-          <Group h="100%" px="md" gap="xs">
-            <IconShieldCheck size={24} />
-            <Title order={3}>Web Vulnerability Scanner</Title>
-          </Group>
-        </header>
+        {header}
         <main className="app-main app-main--centered">
           <Text c="dimmed" ta="center">
             No pages found for this scan.
@@ -55,12 +89,7 @@ function App() {
 
   return (
     <div className="app">
-      <header className="app-header">
-        <Group gap="xs" h="100%" px="md">
-          <IconShieldCheck size={24} />
-          <Title order={3}>Web Vulnerability Scanner</Title>
-        </Group>
-      </header>
+      {header}
 
       <div className="app-body">
         <nav className="app-navbar">

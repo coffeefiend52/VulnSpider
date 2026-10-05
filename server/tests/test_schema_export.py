@@ -14,3 +14,10 @@ def test_checked_in_schema_matches_schemas_py():
         checked_in = json.load(f)
 
     assert build_bundle() == checked_in
+
+
+def test_field_named_title_survives_export():
+    bundle = build_bundle()
+    properties = bundle["definitions"]["ChecklistItem"]["properties"]
+    assert "title" in properties
+    assert properties["title"]["type"] == "string"

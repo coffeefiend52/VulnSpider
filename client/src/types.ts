@@ -1,4 +1,6 @@
 export type {
+  ChecklistItem,
+  ChecklistResponse,
   CodeAnalysisError,
   CodeFinding,
   CookieFinding,
@@ -6,12 +8,17 @@ export type {
   HeaderFinding,
   Link,
   ModelsResponse,
+  PrefilterCandidate,
   RobotsTxtResult,
   RobotsTxtRule,
+  Scan,
+  ScansResponse,
   Site,
   SseDoneEvent,
   SseErrorEvent,
   SsePageEvent,
+  Target,
+  TargetsResponse,
   Vulnerability,
 } from './types.generated';
 

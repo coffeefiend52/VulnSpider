@@ -28,10 +28,14 @@ COPY . .
 # Make entrypoint script executable
 RUN chmod +x entrypoint.sh
 
-# Create non-root user for security
+# Create non-root user for security, and a data directory for the scan database
 RUN adduser --disabled-password --gecos '' appuser && \
-    chown -R appuser:appuser /app
+    mkdir -p /data && \
+    chown -R appuser:appuser /app /data
 USER appuser
+
+ENV SCAN_DB_PATH=/data/scans.sqlite3
+VOLUME ["/data"]
 
 # Expose port
 EXPOSE 5000

@@ -12,7 +12,13 @@ from analysis.code_analysis import OLLAMA_BASE_URL, OLLAMA_MODEL
 from crawler.crawler import crawl_website_stream
 from crawler.url_utils import _is_ssrf_safe
 import db
-from schemas import SSE_EVENT_SCHEMAS, ModelsResponse
+from schemas import (
+    SSE_EVENT_SCHEMAS,
+    ChecklistResponse,
+    ModelsResponse,
+    ScansResponse,
+    TargetsResponse,
+)
 
 
 logging.basicConfig(
@@ -142,20 +148,27 @@ def list_models():
         return jsonify({"error": "Could not reach Ollama API", "models": [], "default": OLLAMA_MODEL}), 502
 
 
+def _validated_json(schema_cls, payload):
+    schema = schema_cls()
+    dumped = schema.dump(payload)
+    schema.load(dumped)
+    return jsonify(dumped), 200
+
+
 @app.route('/targets', methods=['GET'])
 def get_targets():
-    return jsonify({"targets": db.list_targets()}), 200
+    return _validated_json(TargetsResponse, {"targets": db.list_targets()})
 
 
 @app.route('/targets/<int:target_id>/scans', methods=['GET'])
 def get_scans(target_id):
-    return jsonify({"scans": db.list_scans(target_id)}), 200
+    return _validated_json(ScansResponse, {"scans": db.list_scans(target_id)})
 
 
 @app.route('/targets/<int:target_id>/checklist', methods=['GET'])
 def get_checklist(target_id):
     items = db.list_checklist(target_id, status=request.args.get("status"))
-    return jsonify({"items": items}), 200
+    return _validated_json(ChecklistResponse, {"items": items})
 
 
 @app.route('/targets/<int:target_id>/checklist/<fingerprint>', methods=['PATCH'])

@@ -18,6 +18,8 @@ surfaces as an error instead of silently reaching the client malformed.
 
 from marshmallow import Schema, fields, validate
 
+from db import CHECKLIST_STATUSES
+
 _SEVERITY = validate.OneOf(["critical", "high", "medium", "low", "info"])
 
 _FINDING_TYPE = validate.OneOf(
@@ -163,6 +165,51 @@ class SseErrorEvent(Schema):
 class ModelsResponse(Schema):
     models = fields.List(fields.Str(), required=True)
     default = fields.Str(required=True)
+
+
+class Target(Schema):
+    id = fields.Int(required=True)
+    base_url = fields.Str(required=True)
+    created_at = fields.Str(required=True)
+    scan_count = fields.Int(required=True)
+
+
+class Scan(Schema):
+    id = fields.Int(required=True)
+    started_at = fields.Str(required=True)
+    finished_at = fields.Str(required=True, allow_none=True)
+    options = fields.Dict(
+        keys=fields.Str(), values=fields.Raw(allow_none=True), required=True
+    )
+    status = fields.Str(
+        required=True, validate=validate.OneOf(["running", "complete", "failed"])
+    )
+
+
+class ChecklistItem(Schema):
+    fingerprint = fields.Str(required=True)
+    kind = fields.Str(required=True)
+    page_path = fields.Str(required=True)
+    title = fields.Str(required=True)
+    severity = fields.Str(required=True, validate=_SEVERITY)
+    status = fields.Str(
+        required=True, validate=validate.OneOf(list(CHECKLIST_STATUSES))
+    )
+    notes = fields.Str(required=True)
+    first_seen_scan_id = fields.Int(required=True)
+    last_seen_scan_id = fields.Int(required=True)
+
+
+class TargetsResponse(Schema):
+    targets = fields.List(fields.Nested(Target), required=True)
+
+
+class ScansResponse(Schema):
+    scans = fields.List(fields.Nested(Scan), required=True)
+
+
+class ChecklistResponse(Schema):
+    items = fields.List(fields.Nested(ChecklistItem), required=True)
 
 
 # Keyed by the SSE event's "type" field, for dispatch in app.py.
