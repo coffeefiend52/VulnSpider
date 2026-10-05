@@ -1,0 +1,346 @@
+"""
+Deterministic pre-filter: named regex rules that flag candidate issues in HTML
+and JavaScript before (and independently of) any LLM call.
+
+Rules are cheap to run and reproducible, so they produce candidates a human can
+check against the same snippet every time. They are deliberately conservative
+about what they claim: a candidate means "look here", not "this is vulnerable".
+Anything a regex can't judge (whether a sink receives user input, whether a
+message listener checks the origin) is left for the reader or the LLM.
+
+Rules run on the full content, not the 32 KB slice sent to the model.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+HTML = "html"
+JS = "js"
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    kind: str
+    severity: str
+    pattern: re.Pattern
+    description: str
+    recommendation: str
+    content_types: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Candidate:
+    rule_id: str
+    kind: str
+    severity: str
+    line: int
+    snippet: str
+    description: str
+    recommendation: str
+
+
+def _rule(
+    id: str,
+    kind: str,
+    severity: str,
+    pattern: str,
+    description: str,
+    recommendation: str,
+    content_types: tuple[str, ...] = (HTML, JS),
+    flags: int = 0,
+) -> Rule:
+    return Rule(
+        id=id,
+        kind=kind,
+        severity=severity,
+        pattern=re.compile(pattern, flags),
+        description=description,
+        recommendation=recommendation,
+        content_types=frozenset(content_types),
+    )
+
+
+_I = re.IGNORECASE
+
+RULES: tuple[Rule, ...] = (
+    _rule(
+        "dom-innerhtml",
+        "dom-sink",
+        "high",
+        r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)",
+        "Assignment to innerHTML/outerHTML renders markup, so attacker-controlled "
+        "input here is a DOM XSS sink.",
+        "Use textContent, or sanitize the HTML with a vetted library such as "
+        "DOMPurify before assigning it.",
+    ),
+    _rule(
+        "dom-insert-adjacent-html",
+        "dom-sink",
+        "high",
+        r"\binsertAdjacentHTML\s*\(",
+        "insertAdjacentHTML renders markup, so it is a DOM XSS sink when fed "
+        "untrusted input.",
+        "Use insertAdjacentElement or insertAdjacentText, or sanitize the input first.",
+    ),
+    _rule(
+        "dom-document-write",
+        "dom-sink",
+        "high",
+        r"\bdocument\.write(?:ln)?\s*\(",
+        "document.write injects markup into the page and is a common DOM XSS sink.",
+        "Build the nodes with createElement and append them instead.",
+    ),
+    _rule(
+        "dom-location-assign",
+        "dom-sink",
+        "medium",
+        r"\blocation(?:\.href)?\s*=(?!\s*[\"'`])"
+        r"|\blocation\.(?:replace|assign)\s*\((?!\s*[\"'`])",
+        "Navigation to a non-literal URL can be driven by attacker input "
+        "(open redirect, or javascript: URLs).",
+        "Validate the destination against an allowlist of schemes and hosts.",
+    ),
+    _rule(
+        "dom-window-open",
+        "dom-sink",
+        "medium",
+        r"\bwindow\.open\s*\((?!\s*[\"'`])",
+        "window.open with a non-literal URL can be driven by attacker input.",
+        "Validate the URL against an allowlist before opening it.",
+    ),
+    _rule(
+        "js-eval",
+        "js-exec",
+        "high",
+        r"(?<![\w.])eval\s*\(",
+        "eval executes a string as code; any attacker-influenced input reaching "
+        "it is code execution in the page.",
+        "Remove eval. Parse data with JSON.parse and dispatch on values, not code.",
+    ),
+    _rule(
+        "js-new-function",
+        "js-exec",
+        "high",
+        r"\bnew\s+Function\s*\(",
+        "new Function compiles a string into code, like eval.",
+        "Replace with explicit logic; never build code from strings.",
+    ),
+    _rule(
+        "js-timer-string",
+        "js-exec",
+        "high",
+        r"\bset(?:Timeout|Interval)\s*\(\s*[\"'`]",
+        "setTimeout/setInterval with a string argument evaluates it as code.",
+        "Pass a function instead of a string.",
+    ),
+    _rule(
+        "js-create-script",
+        "js-exec",
+        "medium",
+        r"\bcreateElement\s*\(\s*[\"']script[\"']\s*\)",
+        "Creating script elements at runtime loads code the page did not declare "
+        "statically.",
+        "Confirm the source is a fixed, trusted URL and add SRI where possible.",
+    ),
+    _rule(
+        "js-message-listener",
+        "postmessage",
+        "medium",
+        r"\baddEventListener\s*\(\s*[\"']message[\"']",
+        "A postMessage listener accepts messages from any origin unless it checks "
+        "event.origin.",
+        "Check event.origin against an explicit allowlist before trusting event.data.",
+    ),
+    _rule(
+        "js-sensitive-storage",
+        "storage",
+        "medium",
+        r"\b(?:local|session)Storage\.setItem\s*\(\s*[\"'][^\"']*"
+        r"(?:pass|secret|token|auth|key)[^\"']*[\"']",
+        "A sensitive-looking value is written to localStorage/sessionStorage, where "
+        "any script on the origin can read it.",
+        "Keep credentials in HttpOnly cookies, not web storage.",
+        flags=_I,
+    ),
+    _rule(
+        "js-var-declaration",
+        "js-style",
+        "info",
+        r"^\s*var\s+[A-Za-z_$]",
+        "var is function-scoped and can leak values across blocks.",
+        "Use let or const.",
+        flags=re.MULTILINE,
+    ),
+    _rule(
+        "secret-aws-access-key",
+        "secret",
+        "critical",
+        r"\bAKIA[0-9A-Z]{16}\b",
+        "Pattern matches an AWS access key ID.",
+        "Rotate the key and remove it from client-side code.",
+    ),
+    _rule(
+        "secret-private-key",
+        "secret",
+        "critical",
+        r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----",
+        "A private key block is embedded in the response.",
+        "Rotate the key and remove it from the served content.",
+    ),
+    _rule(
+        "secret-jwt",
+        "secret",
+        "high",
+        r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+        "Pattern matches a JSON Web Token embedded in the content.",
+        "Check whether the token is live. Remove tokens from client-side code.",
+    ),
+    _rule(
+        "secret-hardcoded-credential",
+        "secret",
+        "high",
+        r"(?:api[_-]?key|secret|passw(?:or)?d|access[_-]?token)[\"']?\s*[:=]\s*"
+        r"[\"'][^\"'\s]{8,}[\"']",
+        "A credential-like name is assigned a literal value.",
+        "Move the value to server-side configuration and rotate it if it is real.",
+        flags=_I,
+    ),
+    _rule(
+        "html-comment-sensitive",
+        "comment",
+        "low",
+        r"<!--[\s\S]*?(?:password|passwd|secret|api[_-]?key|token|todo|fixme)"
+        r"[\s\S]*?-->",
+        "An HTML comment mentions credentials or unfinished work, and comments are "
+        "sent to every visitor.",
+        "Remove the comment from production markup.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-password-autocomplete",
+        "form",
+        "medium",
+        r"<input(?![^>]*autocomplete\s*=\s*[\"']?off)[^>]*type\s*=\s*[\"']password[\"'][^>]*>",
+        "A password field allows browser autofill and caching.",
+        'Set autocomplete="new-password" or autocomplete="current-password" '
+        "explicitly, and review whether caching is acceptable for this form.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-password-as-text",
+        "form",
+        "high",
+        r"<input[^>]*name\s*=\s*[\"'][^\"']*pass[^\"']*[\"'][^>]*type\s*=\s*[\"']text[\"']",
+        "A field named like a password is rendered as plain text.",
+        'Use type="password" so the value is masked.',
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-target-blank",
+        "link",
+        "low",
+        r"<a\b(?=[^>]*target\s*=\s*[\"']_blank[\"'])(?![^>]*rel\s*=\s*[\"'][^\"']*noopener)[^>]*>",
+        "A link opens a new tab without rel=noopener, letting the new page reach "
+        "window.opener.",
+        'Add rel="noopener noreferrer".',
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-javascript-href",
+        "link",
+        "medium",
+        r"\bhref\s*=\s*[\"']\s*javascript:",
+        "A javascript: URL in an href runs script on click.",
+        "Attach an event listener instead, or use a real URL.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-http-form-action",
+        "form",
+        "medium",
+        r"<form[^>]*action\s*=\s*[\"']http://",
+        "A form submits over plain HTTP, exposing the data in transit.",
+        "Use an https:// action.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-http-script-src",
+        "script:external",
+        "medium",
+        r"<script[^>]*src\s*=\s*[\"']http://",
+        "A script is loaded over plain HTTP and can be tampered with in transit.",
+        "Load the script over https://.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-cdn-script-no-sri",
+        "package",
+        "low",
+        r"<script\b(?![^>]*integrity\s*=)[^>]*\bsrc\s*=\s*[\"']https?://",
+        "A script loaded from another origin has no Subresource Integrity hash, so "
+        "a compromised CDN can change it.",
+        "Add integrity and crossorigin attributes.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+    _rule(
+        "html-inline-handler",
+        "script:in-element",
+        "high",
+        r"<[a-z][^>]*\son(?:error|load|click|mouseover|focus|submit|change)\s*=",
+        "An inline event handler attribute runs script from the markup.",
+        "Attach handlers from script, and avoid inline handlers so a CSP can block "
+        "inline script.",
+        content_types=(HTML,),
+        flags=_I,
+    ),
+)
+
+_SNIPPET_MAX = 200
+
+
+def _line_snippet(content: str, start: int) -> tuple[int, str]:
+    line_start = content.rfind("\n", 0, start) + 1
+    line_end = content.find("\n", start)
+    if line_end == -1:
+        line_end = len(content)
+    line = content[line_start:line_end].strip()
+    if len(line) > _SNIPPET_MAX:
+        line = line[:_SNIPPET_MAX] + "…"
+    return content.count("\n", 0, start) + 1, line
+
+
+def run_rules(content: str, content_type: str = HTML) -> list[Candidate]:
+    """Return one Candidate per (rule, line) match in *content*."""
+    candidates: list[Candidate] = []
+    for rule in RULES:
+        if content_type not in rule.content_types:
+            continue
+        seen_lines: set[int] = set()
+        for match in rule.pattern.finditer(content):
+            line, snippet = _line_snippet(content, match.start())
+            if line in seen_lines:
+                continue
+            seen_lines.add(line)
+            candidates.append(
+                Candidate(
+                    rule_id=rule.id,
+                    kind=rule.kind,
+                    severity=rule.severity,
+                    line=line,
+                    snippet=snippet,
+                    description=rule.description,
+                    recommendation=rule.recommendation,
+                )
+            )
+    return candidates

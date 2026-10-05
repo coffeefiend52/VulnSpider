@@ -1,0 +1,125 @@
+import pytest
+
+from analysis.prefilter_rules import HTML, JS, RULES, run_rules
+
+_POSITIVE = [
+    ("dom-innerhtml", JS, "el.innerHTML = userInput;"),
+    ("dom-innerhtml", JS, "el.outerHTML += html;"),
+    ("dom-insert-adjacent-html", JS, "el.insertAdjacentHTML('beforeend', x);"),
+    ("dom-document-write", JS, "document.write(payload);"),
+    ("dom-location-assign", JS, "location.href = params.next;"),
+    ("dom-location-assign", JS, "location.replace(url);"),
+    ("dom-window-open", JS, "window.open(target);"),
+    ("js-eval", JS, "eval(str);"),
+    ("js-new-function", JS, "const f = new Function(body);"),
+    ("js-timer-string", JS, "setTimeout('doThing()', 100);"),
+    ("js-create-script", JS, 'document.createElement("script");'),
+    ("js-message-listener", JS, "window.addEventListener('message', handler);"),
+    ("js-sensitive-storage", JS, "localStorage.setItem('authToken', t);"),
+    ("js-var-declaration", JS, "var count = 0;"),
+    ("secret-aws-access-key", HTML, "key = 'AKIAIOSFODNN7EXAMPLE'"),
+    ("secret-private-key", HTML, "-----BEGIN RSA PRIVATE KEY-----"),
+    (
+        "secret-jwt",
+        HTML,
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+    ),
+    ("secret-hardcoded-credential", JS, 'const apiKey = "abcd1234efgh";'),
+    ("html-comment-sensitive", HTML, "<!-- TODO: remove admin password -->"),
+    ("html-password-autocomplete", HTML, '<input type="password" name="pw">'),
+    ("html-password-as-text", HTML, '<input name="userpass" type="text">'),
+    ("html-target-blank", HTML, '<a href="/x" target="_blank">x</a>'),
+    ("html-javascript-href", HTML, '<a href="javascript:doIt()">x</a>'),
+    ("html-http-form-action", HTML, '<form action="http://example.com/login">'),
+    (
+        "html-http-script-src",
+        HTML,
+        '<script src="http://cdn.example.com/a.js"></script>',
+    ),
+    (
+        "html-cdn-script-no-sri",
+        HTML,
+        '<script src="https://cdn.example.com/lib.js"></script>',
+    ),
+    ("html-inline-handler", HTML, '<img src="x" onerror="alert(1)">'),
+]
+
+
+@pytest.mark.parametrize("rule_id,content_type,sample", _POSITIVE)
+def test_rule_fires_on_sample(rule_id, content_type, sample):
+    hits = [c for c in run_rules(sample, content_type) if c.rule_id == rule_id]
+    assert hits, f"{rule_id} did not match: {sample!r}"
+
+
+def test_every_rule_has_a_positive_sample():
+    covered = {rule_id for rule_id, _, _ in _POSITIVE}
+    assert covered == {rule.id for rule in RULES}
+
+
+@pytest.mark.parametrize(
+    "content_type,sample,rule_id",
+    [
+        (JS, "el.textContent = userInput;", "dom-innerhtml"),
+        (JS, "if (a == b) {}", "dom-innerhtml"),
+        (JS, "location.href = '/home';", "dom-location-assign"),
+        (JS, "window.open('https://example.com');", "dom-window-open"),
+        (JS, "const evaluate = 1; myeval(x);", "js-eval"),
+        (JS, "setTimeout(() => go(), 100);", "js-timer-string"),
+        (JS, "let x = 1;", "js-var-declaration"),
+        (
+            HTML,
+            '<input type="password" autocomplete="off">',
+            "html-password-autocomplete",
+        ),
+        (
+            HTML,
+            '<a href="/x" target="_blank" rel="noopener">x</a>',
+            "html-target-blank",
+        ),
+        (
+            HTML,
+            '<script src="https://cdn.example.com/lib.js" '
+            'integrity="sha384-x"></script>',
+            "html-cdn-script-no-sri",
+        ),
+        (HTML, '<script src="/app.js"></script>', "html-cdn-script-no-sri"),
+        (HTML, "<p>Nothing to see here</p>", "html-inline-handler"),
+    ],
+)
+def test_rule_does_not_fire_on_benign_input(content_type, sample, rule_id):
+    hits = [c for c in run_rules(sample, content_type) if c.rule_id == rule_id]
+    assert hits == []
+
+
+def test_html_only_rules_do_not_run_on_javascript():
+    js_only = run_rules('<a href="javascript:x()">', JS)
+    assert all(c.rule_id != "html-javascript-href" for c in js_only)
+
+    js_only = run_rules('<input name="pass" type="text">', JS)
+    assert all(c.rule_id != "html-password-as-text" for c in js_only)
+
+
+def test_candidate_reports_line_and_snippet():
+    content = "line one\n  el.innerHTML = data;\nline three"
+    (candidate,) = [c for c in run_rules(content, JS) if c.rule_id == "dom-innerhtml"]
+    assert candidate.line == 2
+    assert candidate.snippet == "el.innerHTML = data;"
+    assert candidate.severity == "high"
+
+
+def test_one_candidate_per_rule_per_line():
+    content = "a.innerHTML = b; c.innerHTML = d;"
+    hits = [c for c in run_rules(content, JS) if c.rule_id == "dom-innerhtml"]
+    assert len(hits) == 1
+
+
+def test_long_lines_are_truncated_in_snippet():
+    content = "x" * 500 + ".innerHTML = y;"
+    (candidate,) = [c for c in run_rules(content, JS) if c.rule_id == "dom-innerhtml"]
+    assert len(candidate.snippet) <= 201
+    assert candidate.snippet.endswith("…")
+
+
+def test_severities_are_valid_levels():
+    valid = {"critical", "high", "medium", "low", "info"}
+    assert {rule.severity for rule in RULES} <= valid
