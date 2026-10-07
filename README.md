@@ -1,29 +1,55 @@
 # AI Web Crawler Security
 
-Crawls a website within a given domain and scans each page for security
-vulnerabilities, returning findings as JSON from an API and rendering them
-in a browsable frontend.
+Crawls a website within a given domain and evaluates each page for security
+issues, storing results per target so you can work through them by hand. It
+is a passive evaluation tool: it reads the responses a normal visitor would
+receive and does not send attack payloads.
+
+It is built for running locally against systems you own or are authorized to
+test, such as CTF machines. The API has no authentication and binds to
+localhost in the provided Docker setup, so don't expose it to a network.
 
 ## What it does
 
-- Crawls same-domain pages up to a configurable page limit / link depth,
+- Crawls same-domain pages up to a configurable page limit and link depth,
   optionally respecting `robots.txt`.
-- Scans each page's HTML and same-domain scripts for vulnerabilities using
-  an LLM (via [Ollama](https://ollama.com)).
+- Runs deterministic regex rules over each page's HTML and same-domain
+  scripts to flag candidate issues (DOM sinks, dynamic code execution,
+  embedded secrets, form and link hygiene). Rule hits are places to look,
+  not verdicts.
+- Scans each page's HTML and same-domain scripts with an LLM (via
+  [Ollama](https://ollama.com)). Each model call has a timeout, and a failed
+  or malformed response is reported as an error rather than treated as clean.
 - Checks HTTP response headers and cookies against security best practices
   (HSTS, X-Frame-Options, `Secure`/`HttpOnly`/`SameSite`, etc.).
 - Reports the site's TLS certificate and `robots.txt` rules.
 - Streams results to the frontend as pages are scanned, via Server-Sent
   Events.
+- Saves every scan to a local SQLite database, grouped under its target.
+  Each finding becomes a checklist item for that target. Re-scanning a target
+  updates existing items and keeps the status and notes you've recorded.
+- Lets you set each checklist item to `open`, `confirmed`, `false_positive`,
+  or `fixed`, add notes, and export the checklist as Markdown.
 
 ## Architecture
 
 ```
-server/            Flask API (Python)
-  crawler/           crawling, SSRF-safe URL fetching, robots.txt, TLS
-  analysis/           LLM-based code/script scanning, header + cookie checks
-client/            React 19 + TypeScript + Vite + Mantine UI
+server/                 Flask API (Python)
+  app.py                  routes, SSE streaming, checklist endpoints
+  crawler/                crawling, SSRF-safe URL fetching, robots.txt, TLS
+  analysis/               LLM scanning, pre-filter rules, header + cookie checks
+  db.py                   SQLite storage for targets, scans, and the checklist
+  schemas.py              Marshmallow schemas: the API's response contract
+  export_schema.py        writes the contract to ../schema/api.schema.json
+client/                 React 19 + TypeScript + Vite + Mantine UI
+  src/types.generated.ts  client types generated from the contract
+  scripts/                gen-types.mjs and check-types.mjs
+schema/api.schema.json  the shared contract (generated, checked in)
 ```
+
+The response contract is defined once, in `server/schemas.py`. Changing it
+means regenerating the JSON Schema and the client types. Two tests fail if
+either step is skipped (see [Contract](#contract) below).
 
 ## Prerequisites
 
@@ -35,11 +61,16 @@ client/            React 19 + TypeScript + Vite + Mantine UI
 ## Quick start (Docker)
 
 The simplest way to run everything (client, API, and Ollama) together is
-Docker Compose — see [DOCKER.md](DOCKER.md).
+Docker Compose. See [DOCKER.md](DOCKER.md).
 
 ```bash
 docker-compose up --build
 ```
+
+The client is at `http://localhost:4000` and the API at `http://localhost:5000`.
+Ports are bound to `127.0.0.1`, so they aren't reachable from other machines.
+The scan database is stored in the `scan_data` volume, so it survives
+rebuilds.
 
 ## Local development
 
@@ -51,13 +82,15 @@ pip install -r requirements-dev.txt
 flask --app app run --port 5000
 ```
 
-Relevant environment variables (all optional, sensible defaults apply):
+Environment variables (all optional, sensible defaults apply):
 
-| Variable          | Default                                             | Purpose                          |
-| ------------------ | ---------------------------------------------------- | --------------------------------- |
-| `OLLAMA_BASE_URL`  | `http://localhost:11434`                            | Where to reach Ollama             |
-| `OLLAMA_MODEL`     | `qwen2.5-coder:7b`                                  | Default model for code scanning   |
-| `CORS_ORIGINS`     | `http://localhost:5173,http://localhost:4000`        | Allowed frontend origins          |
+| Variable               | Default                                       | Purpose                                              |
+| ---------------------- | --------------------------------------------- | ---------------------------------------------------- |
+| `OLLAMA_BASE_URL`      | `http://localhost:11434`                      | Where to reach Ollama                                |
+| `OLLAMA_MODEL`         | `qwen2.5-coder:7b`                            | Default model for code scanning                      |
+| `OLLAMA_TIMEOUT_SECONDS` | `120`                                       | Timeout for each model call                          |
+| `CORS_ORIGINS`         | `http://localhost:5173,http://localhost:4000` | Allowed frontend origins                             |
+| `SCAN_DB_PATH`         | `scans.sqlite3`                               | Path to the SQLite database for scans and checklists |
 
 ### Frontend
 
@@ -75,11 +108,16 @@ VITE_API_URL=http://localhost:5000
 
 ## API
 
-| Endpoint          | Method | Description                                                        |
-| ------------------ | ------ | -------------------------------------------------------------------- |
-| `/crawl`           | POST   | Streams crawl/analysis results as Server-Sent Events                |
-| `/models`          | GET    | Lists available Ollama models                                       |
-| `/health`          | GET    | Health check                                                        |
+| Endpoint                                         | Method | Description                                                    |
+| ------------------------------------------------ | ------ | -------------------------------------------------------------- |
+| `/crawl`                                         | POST   | Runs a scan and streams results as Server-Sent Events          |
+| `/models`                                        | GET    | Lists available Ollama models                                  |
+| `/targets`                                       | GET    | Lists targets, with a count of scans for each                  |
+| `/targets/<id>/scans`                            | GET    | Lists scans for a target                                       |
+| `/targets/<id>/checklist`                        | GET    | Lists checklist items; optional `?status=` filter              |
+| `/targets/<id>/checklist/<fingerprint>`          | PATCH  | Updates an item's `status` and/or `notes`                      |
+| `/targets/<id>/checklist.md`                     | GET    | Exports the checklist as Markdown                              |
+| `/health`                                        | GET    | Health check                                                   |
 
 `POST /crawl` body:
 
@@ -93,10 +131,42 @@ VITE_API_URL=http://localhost:5000
 }
 ```
 
+## Contract
+
+The JSON the API sends is described by Marshmallow schemas in
+`server/schemas.py`. The client's types are generated from that description.
+
+When you change a schema:
+
+```bash
+cd server && make schema          # writes ../schema/api.schema.json
+cd client && npm run gen:types    # writes src/types.generated.ts
+```
+
+Two checks keep these in sync:
+
+- `make test` (server) fails if `schema/api.schema.json` doesn't match
+  `schemas.py`.
+- `npm run check:types` (client) fails if `types.generated.ts` doesn't match
+  the schema file. It regenerates the file, so review and commit the result
+  when it fails.
+
+The streaming and read endpoints (`/crawl`, `/models`, and the target and
+checklist GETs) validate their responses against these schemas before sending
+them, so a payload that drifts from the contract is reported as an error.
+
+## Testing
+
+```bash
+cd server && make test      # pytest
+cd client && npm test       # vitest
+```
+
 ## Linting & formatting
 
 ```bash
-cd server && make check    # ruff + black --check
+cd server && make check    # ruff + black --check, then tests
 cd client && npm run lint  # eslint
 cd client && npm run format
+cd client && npm run check:types
 ```
