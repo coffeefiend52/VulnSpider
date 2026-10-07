@@ -1,7 +1,7 @@
 import logging
 import socket
 import ssl
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +24,7 @@ def _analyze_certificate(cert: dict) -> dict:
       - ``issues``       list of human-readable problem strings
     """
     issues = []
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Expiry
     expires_at = None
@@ -33,7 +33,9 @@ def _analyze_certificate(cert: dict) -> dict:
     not_after_raw = cert.get("notAfter")
     if not_after_raw:
         try:
-            expires_at_dt = datetime.strptime(not_after_raw, _SSL_DATE_FMT).replace(tzinfo=timezone.utc)
+            expires_at_dt = datetime.strptime(not_after_raw, _SSL_DATE_FMT).replace(
+                tzinfo=UTC
+            )
             expires_at = expires_at_dt.isoformat()
             expiry_days = (expires_at_dt - now).days
             expired = expiry_days < 0
@@ -42,7 +44,9 @@ def _analyze_certificate(cert: dict) -> dict:
             elif expiry_days <= 30:
                 issues.append(f"Certificate expires in {expiry_days} day(s)")
         except ValueError:
-            logger.warning("Could not parse certificate notAfter date: %s", not_after_raw)
+            logger.warning(
+                "Could not parse certificate notAfter date: %s", not_after_raw
+            )
 
     # Weak signature algorithm
     sig_alg = (cert.get("signatureAlgorithm") or "").lower()
@@ -70,16 +74,32 @@ def get_ssl_certificate(hostname, port=443):
         return _analyze_certificate(cert)
     except ssl.SSLCertVerificationError as e:
         logger.warning("SSL certificate verification failed for %s: %s", hostname, e)
-        return {"error": "certificate_verification_failed", "detail": str(e), "issues": [str(e)]}
+        return {
+            "error": "certificate_verification_failed",
+            "detail": str(e),
+            "issues": [str(e)],
+        }
     except ssl.SSLError as e:
         logger.warning("SSL error for %s: %s", hostname, e)
         return {"error": "ssl_error", "detail": str(e), "issues": [str(e)]}
-    except socket.timeout:
+    except TimeoutError:
         logger.warning("Timed out retrieving SSL certificate for %s", hostname)
-        return {"error": "timeout", "detail": f"Connection to {hostname}:{port} timed out", "issues": []}
+        return {
+            "error": "timeout",
+            "detail": f"Connection to {hostname}:{port} timed out",
+            "issues": [],
+        }
     except ConnectionRefusedError:
-        logger.warning("Connection refused retrieving SSL certificate for %s:%s", hostname, port)
-        return {"error": "connection_refused", "detail": f"Connection to {hostname}:{port} was refused", "issues": []}
+        logger.warning(
+            "Connection refused retrieving SSL certificate for %s:%s", hostname, port
+        )
+        return {
+            "error": "connection_refused",
+            "detail": f"Connection to {hostname}:{port} was refused",
+            "issues": [],
+        }
     except OSError as e:
-        logger.warning("Network error retrieving SSL certificate for %s: %s", hostname, e)
+        logger.warning(
+            "Network error retrieving SSL certificate for %s: %s", hostname, e
+        )
         return {"error": "network_error", "detail": str(e), "issues": []}

@@ -1,12 +1,12 @@
 import ipaddress
 import socket
+from urllib.parse import urljoin, urlparse
 
 import requests
-from urllib.parse import urlparse, urljoin
 
 
 def _is_ssrf_safe(hostname: str) -> bool:
-    """Return False if the hostname resolves to a private, loopback, or link-local address."""
+    """Return False if the hostname resolves to a non-public address."""
     try:
         addresses = {r[4][0] for r in socket.getaddrinfo(hostname, None)}
     except socket.gaierror:
@@ -14,7 +14,13 @@ def _is_ssrf_safe(hostname: str) -> bool:
     for addr in addresses:
         try:
             ip = ipaddress.ip_address(addr)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            if (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_reserved
+                or ip.is_multicast
+            ):
                 return False
         except ValueError:
             return False
@@ -27,12 +33,14 @@ def safe_get(url, headers=None, timeout=10, max_redirects=10):
     against SSRF rules before following it.
     """
     for _ in range(max_redirects + 1):
-        response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=False)
+        response = requests.get(
+            url, headers=headers, timeout=timeout, allow_redirects=False
+        )
         if response.is_redirect:
-            location = response.headers.get('Location', '')
+            location = response.headers.get("Location", "")
             next_url = urljoin(url, location)
             parsed = urlparse(next_url)
-            if parsed.scheme not in ('http', 'https'):
+            if parsed.scheme not in ("http", "https"):
                 raise requests.exceptions.InvalidURL(
                     f"Redirect to disallowed scheme blocked: {parsed.scheme}"
                 )
@@ -62,29 +70,29 @@ def categorize_url(href):
     href = href.strip()
 
     # Fragment/anchor links
-    if href.startswith('#'):
+    if href.startswith("#"):
         return "fragment"
 
     # Protocol-relative URLs
-    if href.startswith('//'):
+    if href.startswith("//"):
         return "protocol-relative"
 
     # Check if it has a scheme (absolute URL)
     parsed = urlparse(href)
     if parsed.scheme:
-        if parsed.scheme in ['http', 'https']:
+        if parsed.scheme in ["http", "https"]:
             return "absolute"
-        elif parsed.scheme in ['mailto', 'tel', 'ftp', 'file']:
+        elif parsed.scheme in ["mailto", "tel", "ftp", "file"]:
             return f"special-{parsed.scheme}"
         else:
             return "special-scheme"
 
     # Root-relative URLs (start with /)
-    if href.startswith('/'):
+    if href.startswith("/"):
         return "root-relative"
 
     # Query-only URLs
-    if href.startswith('?'):
+    if href.startswith("?"):
         return "query-only"
 
     # Everything else is relative

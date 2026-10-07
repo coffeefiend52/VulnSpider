@@ -2,12 +2,12 @@ import base64
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
+from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
-from urllib.parse import urlparse, urljoin
 
-from analysis.code_analysis import scan_code_for_vulnerabilities, OLLAMA_MODEL
+from analysis.code_analysis import OLLAMA_MODEL, scan_code_for_vulnerabilities
 from analysis.cookie_analysis import analyze_cookies_from_response
 from analysis.header_analysis import analyze_headers
 from analysis.prefilter_rules import HTML, JS, run_rules
@@ -21,8 +21,8 @@ _DEFAULT_HEADERS = {
     "User-Agent": "ai-web-crawler-security/1.0 (security scanner)",
 }
 
-_LINK_ATTRS = ['href', 'routerlink', 'routerLink', 'ng-href', 'data-href', 'data-url']
-_ROUTER_TO_TAGS = {'router-link', 'link', 'navlink'}
+_LINK_ATTRS = ["href", "routerlink", "routerLink", "ng-href", "data-href", "data-url"]
+_ROUTER_TO_TAGS = {"router-link", "link", "navlink"}
 
 
 def fetch_linked_scripts(soup, page_url, headers=None, model=OLLAMA_MODEL):
@@ -37,19 +37,21 @@ def fetch_linked_scripts(soup, page_url, headers=None, model=OLLAMA_MODEL):
     errors = []
     candidates = []
 
-    for tag in soup.find_all('script', src=True):
-        src = tag['src']
+    for tag in soup.find_all("script", src=True):
+        src = tag["src"]
         full_url = urljoin(page_url, src)
         parsed_src = urlparse(full_url)
 
-        # Only fetch same-domain scripts to prevent SSRF against arbitrary external hosts
+        # Only fetch same-domain scripts, to avoid SSRF against other hosts
         if parsed_src.netloc != parsed_page.netloc:
             continue
 
         try:
             js_response = safe_get(full_url, headers=headers, timeout=10)
             js_response.raise_for_status()
-            scan = scan_code_for_vulnerabilities(js_response.text, content_type="js", model=model)
+            scan = scan_code_for_vulnerabilities(
+                js_response.text, content_type="js", model=model
+            )
             if "error" in scan:
                 errors.append({"source": parsed_src.path, "message": scan["error"]})
             findings = scan.get("results", [])
@@ -77,7 +79,7 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
     raw_html = response.text
 
     # Parse once; reuse soup for link collection and script fetching
-    soup = BeautifulSoup(raw_html, 'html.parser')
+    soup = BeautifulSoup(raw_html, "html.parser")
 
     html_scan = scan_code_for_vulnerabilities(raw_html, model=model)
     html_findings = html_scan.get("results", [])
@@ -86,13 +88,17 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
     )
 
     if "error" in html_scan:
-        code_analysis_errors.insert(0, {"source": "page", "message": html_scan["error"]})
+        code_analysis_errors.insert(
+            0, {"source": "page", "message": html_scan["error"]}
+        )
 
-    prefilter_candidates = [_candidate_dict(c, "page") for c in run_rules(raw_html, HTML)]
+    prefilter_candidates = [
+        _candidate_dict(c, "page") for c in run_rules(raw_html, HTML)
+    ]
 
     page_data = {
         "path": parsed_url.path or "/",
-        "html_content": base64.b64encode(raw_html.encode('utf-8')).decode('utf-8'),
+        "html_content": base64.b64encode(raw_html.encode("utf-8")).decode("utf-8"),
         "links": [],
         "response_headers": [f"{k}: {v}" for k, v in response.headers.items()],
         "code_analysis": html_findings + script_findings,
@@ -108,17 +114,19 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
     for tag in soup.find_all(True):
         attrs_to_check = list(_LINK_ATTRS)
         if tag.name in _ROUTER_TO_TAGS:
-            attrs_to_check.append('to')
+            attrs_to_check.append("to")
         for attr in attrs_to_check:
             value = tag.get(attr)
             if value and value not in seen_links:
                 seen_links.add(value)
                 url_type = categorize_url(value)
                 simplified_type = "absolute" if url_type == "absolute" else "relative"
-                page_data["links"].append({
-                    "type": simplified_type,
-                    "link": value,
-                })
+                page_data["links"].append(
+                    {
+                        "type": simplified_type,
+                        "link": value,
+                    }
+                )
 
     return page_data, soup
 
@@ -128,11 +136,11 @@ def extract_links(soup, base_url):
     parsed_base = urlparse(base_url)
     seen = set()
 
-    link_attrs = _LINK_ATTRS + ['src']
+    link_attrs = _LINK_ATTRS + ["src"]
     for tag in soup.find_all(True):
         attrs_to_check = list(link_attrs)
         if tag.name in _ROUTER_TO_TAGS:
-            attrs_to_check.append('to')
+            attrs_to_check.append("to")
         for attr in attrs_to_check:
             href = tag.get(attr)
             if not href or href in seen:
@@ -140,7 +148,7 @@ def extract_links(soup, base_url):
             seen.add(href)
             url_type = categorize_url(href)
 
-            if url_type in ['absolute', 'root-relative', 'relative']:
+            if url_type in ["absolute", "root-relative", "relative"]:
                 try:
                     full_url = urljoin(base_url, href)
                     parsed_url = urlparse(full_url)
@@ -153,7 +161,16 @@ def extract_links(soup, base_url):
     return links
 
 
-def crawl_website_stream(start_url, base_url, headers=None, max_pages=50, max_depth=None, respect_robots=False, max_workers=5, model=OLLAMA_MODEL):
+def crawl_website_stream(
+    start_url,
+    base_url,
+    headers=None,
+    max_pages=50,
+    max_depth=None,
+    respect_robots=False,
+    max_workers=5,
+    model=OLLAMA_MODEL,
+):
     """
     Generator that yields SSE event dicts as pages are crawled.
 
@@ -172,7 +189,7 @@ def crawl_website_stream(start_url, base_url, headers=None, max_pages=50, max_de
 
     # Retrieve SSL certificate if HTTPS
     certificate = None
-    if parsed_base_url.scheme == 'https':
+    if parsed_base_url.scheme == "https":
         certificate = get_ssl_certificate(parsed_base_url.hostname)
 
     # Fetch and parse robots.txt at crawl start
@@ -181,7 +198,7 @@ def crawl_website_stream(start_url, base_url, headers=None, max_pages=50, max_de
     def _is_allowed(url):
         if not (respect_robots and robots_txt["found"]):
             return True
-        path = urlparse(url).path or '/'
+        path = urlparse(url).path or "/"
         if is_disallowed(path, robots_txt["rules"]):
             logger.info("Skipping %s (disallowed by robots.txt)", url)
             return False
@@ -210,7 +227,10 @@ def crawl_website_stream(start_url, base_url, headers=None, max_pages=50, max_de
 
                     if max_depth is None or depth < max_depth:
                         for new_url in extract_links(soup, base_url):
-                            if new_url not in crawled_urls and new_url not in queued_urls:
+                            if (
+                                new_url not in crawled_urls
+                                and new_url not in queued_urls
+                            ):
                                 queued_urls.add(new_url)
                                 frontier.append((new_url, depth + 1))
 

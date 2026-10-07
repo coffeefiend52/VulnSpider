@@ -41,15 +41,17 @@ def _get_ollama(model: str) -> OllamaLLM:
 
 
 def _parse_json_response(response: str) -> dict:
-    """Parse a JSON response from the model, stripping markdown code fences if present."""
+    """Parse a model JSON response, stripping any markdown code fences."""
     # Strip markdown code fences (```json ... ``` or ``` ... ```)
-    match = re.search(r'```(?:json)?\s*([\s\S]*?)```', response)
+    match = re.search(r"```(?:json)?\s*([\s\S]*?)```", response)
     if match:
         response = match.group(1)
     return json.loads(response.strip())
 
 
-def scan_code_for_vulnerabilities(code: str, content_type: str = "html", model: str = OLLAMA_MODEL) -> dict:
+def scan_code_for_vulnerabilities(
+    code: str, content_type: str = "html", model: str = OLLAMA_MODEL
+) -> dict:
     """
     Analyzes the submitted code for vulnerabilities using Ollama.
 
@@ -66,12 +68,16 @@ def scan_code_for_vulnerabilities(code: str, content_type: str = "html", model: 
         if len(code) > _MAX_INPUT_CHARS:
             logger.warning(
                 "Input truncated from %d to %d characters for %s scan",
-                len(code), _MAX_INPUT_CHARS, content_type,
+                len(code),
+                _MAX_INPUT_CHARS,
+                content_type,
             )
             code = code[:_MAX_INPUT_CHARS]
 
         if content_type == "js":
-            preamble = "Analyze the following JavaScript code for security vulnerabilities:"
+            preamble = (
+                "Analyze the following JavaScript code for security vulnerabilities:"
+            )
             type_definitions = """Type definitions (use only what applies to JavaScript):
 - "secret": any hardcoded credentials, API keys, tokens, or passwords
 - "script:internal": the JavaScript code itself"""
@@ -174,8 +180,10 @@ Return ONLY a valid JSON object in this exact format, with no extra text:
 
         response = _get_ollama(model).invoke(prompt)
         data = _parse_json_response(response)
-        # Filter out any results with no vulnerabilities (safety net in case the model ignores the prompt instruction)
-        data["results"] = [r for r in data.get("results", []) if r.get("vulnerabilities")]
+        # Drop results with no vulnerabilities, in case the model ignores the prompt
+        data["results"] = [
+            r for r in data.get("results", []) if r.get("vulnerabilities")
+        ]
         return data
 
     except Exception as e:

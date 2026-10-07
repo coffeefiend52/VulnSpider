@@ -18,17 +18,17 @@ def _parse_cookie_header(raw: str) -> dict:
       - secure      (bool)      : Secure flag present
       - samesite    (str|None)  : SameSite value ('Strict', 'Lax', 'None') or None
     """
-    parts = [p.strip() for p in raw.split(';')]
-    name = parts[0].split('=')[0].strip() if parts else '<unknown>'
+    parts = [p.strip() for p in raw.split(";")]
+    name = parts[0].split("=")[0].strip() if parts else "<unknown>"
 
     attrs = {p.lower() for p in parts[1:]}
-    attr_str = '; '.join(parts[1:]).lower()
+    attr_str = "; ".join(parts[1:]).lower()
 
-    httponly = any(p == 'httponly' for p in attrs)
-    secure = any(p == 'secure' for p in attrs)
+    httponly = any(p == "httponly" for p in attrs)
+    secure = any(p == "secure" for p in attrs)
 
     samesite: str | None = None
-    match = re.search(r'samesite=(\w+)', attr_str)
+    match = re.search(r"samesite=(\w+)", attr_str)
     if match:
         samesite = match.group(1).capitalize()
 
@@ -51,7 +51,8 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
         Each dict contains:
           - name          (str)        : cookie name
           - raw           (str)        : the original Set-Cookie header value
-          - issues        (list[dict]) : list of {severity, attribute, description, recommendation}
+          - issues        (list[dict]) : list of {severity, attribute, description,
+                                          recommendation}
     """
     raw_cookies: list[str] = []
 
@@ -60,7 +61,7 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
         raw_cookies = response_headers
     else:
         normalized = {k.lower(): v for k, v in response_headers.items()}
-        value = normalized.get('set-cookie')
+        value = normalized.get("set-cookie")
         if value:
             raw_cookies = [value]
 
@@ -71,62 +72,82 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
         issues = []
 
         if not parsed["httponly"]:
-            issues.append({
-                "severity": "medium",
-                "attribute": "HttpOnly",
-                "description": (
-                    f"Cookie '{parsed['name']}' is missing the HttpOnly flag. "
-                    "Without it, the cookie can be read by JavaScript, increasing "
-                    "the impact of any XSS vulnerability on this page."
-                ),
-                "recommendation": "Add the HttpOnly attribute to this Set-Cookie directive.",
-            })
+            issues.append(
+                {
+                    "severity": "medium",
+                    "attribute": "HttpOnly",
+                    "description": (
+                        f"Cookie '{parsed['name']}' is missing the HttpOnly flag. "
+                        "Without it, the cookie can be read by JavaScript, increasing "
+                        "the impact of any XSS vulnerability on this page."
+                    ),
+                    "recommendation": (
+                        "Add the HttpOnly attribute to this Set-Cookie directive."
+                    ),
+                }
+            )
 
         if not parsed["secure"]:
-            issues.append({
-                "severity": "medium",
-                "attribute": "Secure",
-                "description": (
-                    f"Cookie '{parsed['name']}' is missing the Secure flag. "
-                    "Without it, the cookie can be transmitted over unencrypted HTTP "
-                    "connections, where it may be intercepted."
-                ),
-                "recommendation": "Add the Secure attribute to this Set-Cookie directive.",
-            })
+            issues.append(
+                {
+                    "severity": "medium",
+                    "attribute": "Secure",
+                    "description": (
+                        f"Cookie '{parsed['name']}' is missing the Secure flag. "
+                        "Without it, the cookie can be transmitted over unencrypted "
+                        "HTTP "
+                        "connections, where it may be intercepted."
+                    ),
+                    "recommendation": (
+                        "Add the Secure attribute to this Set-Cookie directive."
+                    ),
+                }
+            )
 
         samesite = parsed["samesite"]
         if samesite is None:
-            issues.append({
-                "severity": "low",
-                "attribute": "SameSite",
-                "description": (
-                    f"Cookie '{parsed['name']}' has no SameSite attribute. "
-                    "Browsers may then send it with cross-site requests, "
-                    "leaving the application vulnerable to CSRF attacks."
-                ),
-                "recommendation": (
-                    "Add SameSite=Lax (default for most apps) or SameSite=Strict. "
-                    "Avoid SameSite=None unless cross-site access is deliberately required "
-                    "(and pair it with Secure if so)."
-                ),
-            })
+            issues.append(
+                {
+                    "severity": "low",
+                    "attribute": "SameSite",
+                    "description": (
+                        f"Cookie '{parsed['name']}' has no SameSite attribute. "
+                        "Browsers may then send it with cross-site requests, "
+                        "leaving the application vulnerable to CSRF attacks."
+                    ),
+                    "recommendation": (
+                        "Add SameSite=Lax (default for most apps) or SameSite=Strict. "
+                        "Avoid SameSite=None unless cross-site access is deliberately "
+                        "required "
+                        "(and pair it with Secure if so)."
+                    ),
+                }
+            )
         elif samesite == "None" and not parsed["secure"]:
-            issues.append({
-                "severity": "medium",
-                "attribute": "SameSite=None requires Secure",
-                "description": (
-                    f"Cookie '{parsed['name']}' uses SameSite=None but is missing the "
-                    "Secure flag. Modern browsers will reject or ignore such cookies."
-                ),
-                "recommendation": "Add the Secure attribute when using SameSite=None.",
-            })
+            issues.append(
+                {
+                    "severity": "medium",
+                    "attribute": "SameSite=None requires Secure",
+                    "description": (
+                        f"Cookie '{parsed['name']}' uses SameSite=None but is missing "
+                        f"the "
+                        "Secure flag. Modern browsers will reject or ignore such "
+                        "cookies."
+                    ),
+                    "recommendation": (
+                        "Add the Secure attribute when using SameSite=None."
+                    ),
+                }
+            )
 
         if issues:
-            findings.append({
-                "name": parsed["name"],
-                "raw": raw,
-                "issues": issues,
-            })
+            findings.append(
+                {
+                    "name": parsed["name"],
+                    "raw": raw,
+                    "issues": issues,
+                }
+            )
 
     return findings
 
@@ -136,5 +157,5 @@ def analyze_cookies_from_response(response) -> list[dict]:
     Convenience wrapper that extracts all Set-Cookie headers from a
     ``requests.Response`` object, handling multi-value headers correctly.
     """
-    raw_cookies = response.raw.headers.getlist('Set-Cookie')
+    raw_cookies = response.raw.headers.getlist("Set-Cookie")
     return analyze_cookies(raw_cookies)

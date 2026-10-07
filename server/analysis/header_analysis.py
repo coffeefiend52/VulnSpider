@@ -6,10 +6,9 @@ Flags missing or misconfigured security headers.
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 
-def _validate_hsts(value: str) -> Optional[tuple[str, str]]:
+def _validate_hsts(value: str) -> tuple[str, str] | None:
     lower = value.lower()
     match = re.search(r"max-age=(\d+)", lower)
     if not match:
@@ -27,17 +26,18 @@ def _validate_hsts(value: str) -> Optional[tuple[str, str]]:
     return None
 
 
-def _validate_xfo(value: str) -> Optional[tuple[str, str]]:
+def _validate_xfo(value: str) -> tuple[str, str] | None:
     upper = value.strip().upper()
     if upper not in ("DENY", "SAMEORIGIN"):
         return (
             "medium",
-            f"X-Frame-Options value '{value}' is not a recognised directive. Use DENY or SAMEORIGIN.",
+            f"X-Frame-Options value '{value}' is not a recognised directive. Use DENY "
+            f"or SAMEORIGIN.",
         )
     return None
 
 
-def _validate_xcto(value: str) -> Optional[tuple[str, str]]:
+def _validate_xcto(value: str) -> tuple[str, str] | None:
     if value.strip().lower() != "nosniff":
         return (
             "medium",
@@ -51,12 +51,15 @@ _RULES: list[dict] = [
         "header": "Content-Security-Policy",
         "severity_missing": "high",
         "description": (
-            "Content-Security-Policy (CSP) controls which resources a browser may load for "
-            "a given page. Its absence leaves the page open to Cross-Site Scripting (XSS) "
+            "Content-Security-Policy (CSP) controls which resources a browser may load "
+            "for "
+            "a given page. Its absence leaves the page open to Cross-Site Scripting "
+            "(XSS) "
             "and data-injection attacks."
         ),
         "recommendation": (
-            "Add a Content-Security-Policy header. Start with a restrictive baseline such as "
+            "Add a Content-Security-Policy header. Start with a restrictive baseline "
+            "such as "
             "\"default-src 'self'\" and expand directives only as required."
         ),
     },
@@ -64,7 +67,8 @@ _RULES: list[dict] = [
         "header": "Strict-Transport-Security",
         "severity_missing": "high",
         "description": (
-            "HTTP Strict-Transport-Security (HSTS) instructs browsers to connect exclusively "
+            "HTTP Strict-Transport-Security (HSTS) instructs browsers to connect "
+            "exclusively "
             "over HTTPS, preventing protocol-downgrade and man-in-the-middle attacks."
         ),
         "recommendation": (
@@ -81,8 +85,10 @@ _RULES: list[dict] = [
             "mitigating clickjacking attacks."
         ),
         "recommendation": (
-            "Set 'X-Frame-Options: DENY' (or 'SAMEORIGIN' if same-origin framing is required). "
-            "Alternatively, use the 'frame-ancestors' directive in Content-Security-Policy."
+            "Set 'X-Frame-Options: DENY' (or 'SAMEORIGIN' if same-origin framing is "
+            "required). "
+            "Alternatively, use the 'frame-ancestors' directive in "
+            "Content-Security-Policy."
         ),
         "validate": _validate_xfo,
     },
@@ -90,8 +96,10 @@ _RULES: list[dict] = [
         "header": "X-Content-Type-Options",
         "severity_missing": "medium",
         "description": (
-            "X-Content-Type-Options: nosniff prevents browsers from MIME-sniffing a response "
-            "away from the declared content type, reducing the risk of drive-by downloads and "
+            "X-Content-Type-Options: nosniff prevents browsers from MIME-sniffing a "
+            "response "
+            "away from the declared content type, reducing the risk of drive-by "
+            "downloads and "
             "content-type confusion attacks."
         ),
         "recommendation": "Set 'X-Content-Type-Options: nosniff'.",
@@ -101,12 +109,14 @@ _RULES: list[dict] = [
         "header": "Referrer-Policy",
         "severity_missing": "low",
         "description": (
-            "Referrer-Policy controls how much referrer information is included with requests. "
+            "Referrer-Policy controls how much referrer information is included with "
+            "requests. "
             "Without it, browsers may leak sensitive URL paths or query parameters to "
             "third-party origins."
         ),
         "recommendation": (
-            "Add 'Referrer-Policy: strict-origin-when-cross-origin' or a stricter value "
+            "Add 'Referrer-Policy: strict-origin-when-cross-origin' or a stricter "
+            "value "
             "such as 'no-referrer'."
         ),
     },
@@ -114,12 +124,15 @@ _RULES: list[dict] = [
         "header": "Permissions-Policy",
         "severity_missing": "low",
         "description": (
-            "Permissions-Policy (formerly Feature-Policy) restricts access to browser APIs "
-            "such as camera, microphone, and geolocation. Its absence means the page may grant "
+            "Permissions-Policy (formerly Feature-Policy) restricts access to browser "
+            "APIs "
+            "such as camera, microphone, and geolocation. Its absence means the page "
+            "may grant "
             "the broadest possible permissions."
         ),
         "recommendation": (
-            "Add a Permissions-Policy header that disables APIs your site does not use, e.g. "
+            "Add a Permissions-Policy header that disables APIs your site does not "
+            "use, e.g. "
             "'Permissions-Policy: camera=(), microphone=(), geolocation=()'."
         ),
     },
@@ -131,7 +144,7 @@ def analyze_headers(headers: dict) -> list[dict]:
     Analyze HTTP response headers for missing or misconfigured security headers.
 
     Args:
-        headers: Mapping of header name to value (case-insensitive lookup handled internally).
+        headers: Mapping of header name to value (case-insensitive lookup).
 
     Returns:
         List of finding dicts. Each dict contains:
@@ -150,28 +163,32 @@ def analyze_headers(headers: dict) -> list[dict]:
         value = normalized.get(header_lower)
 
         if value is None:
-            findings.append({
-                "header": rule["header"],
-                "present": False,
-                "value": None,
-                "severity": rule["severity_missing"],
-                "description": rule["description"],
-                "recommendation": rule["recommendation"],
-            })
+            findings.append(
+                {
+                    "header": rule["header"],
+                    "present": False,
+                    "value": None,
+                    "severity": rule["severity_missing"],
+                    "description": rule["description"],
+                    "recommendation": rule["recommendation"],
+                }
+            )
         else:
             validator = rule.get("validate")
             if validator:
                 issue = validator(value)
                 if issue:
                     sev, detail = issue
-                    findings.append({
-                        "header": rule["header"],
-                        "present": True,
-                        "value": value,
-                        "severity": sev,
-                        "description": detail,
-                        "recommendation": rule["recommendation"],
-                    })
+                    findings.append(
+                        {
+                            "header": rule["header"],
+                            "present": True,
+                            "value": value,
+                            "severity": sev,
+                            "description": detail,
+                            "recommendation": rule["recommendation"],
+                        }
+                    )
             # Header present with no validator (or passing validation) → no finding
 
     return findings
