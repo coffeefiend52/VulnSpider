@@ -6,11 +6,13 @@ import type {
   CookieFinding,
   FindingTabKey,
   HeaderFinding,
+  PrefilterCandidate,
   Site,
 } from '../types';
 import { CookiesPanel } from './CookiesPanel';
 import { FindingCard } from './FindingCard';
 import { HeadersPanel } from './HeadersPanel';
+import { RulesPanel } from './RulesPanel';
 
 interface FindingsViewProps {
   site: Site;
@@ -20,6 +22,7 @@ export function FindingsView({ site }: FindingsViewProps) {
   const headerFindings: HeaderFinding[] = site.header_analysis ?? [];
   const cookieFindings: CookieFinding[] = site.cookie_analysis ?? [];
   const analysisErrors: CodeAnalysisError[] = site.code_analysis_errors ?? [];
+  const ruleCandidates: PrefilterCandidate[] = site.prefilter_candidates ?? [];
 
   const groupedFindings: Record<FindingTabKey, CodeFinding[]> = {
     all: site.code_analysis,
@@ -55,6 +58,7 @@ export function FindingsView({ site }: FindingsViewProps) {
           )}
           <Tabs.Tab value="headers">Headers ({headerFindings.length})</Tabs.Tab>
           <Tabs.Tab value="cookies">Cookies ({cookieFindings.length})</Tabs.Tab>
+          <Tabs.Tab value="rules">Rule hits ({ruleCandidates.length})</Tabs.Tab>
         </Tabs.List>
 
         {(Object.entries(groupedFindings) as [FindingTabKey, CodeFinding[]][]).map(
@@ -81,6 +85,10 @@ export function FindingsView({ site }: FindingsViewProps) {
 
         <Tabs.Panel value="cookies">
           <CookiesPanel findings={cookieFindings} />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="rules">
+          <RulesPanel candidates={ruleCandidates} />
         </Tabs.Panel>
       </Tabs>
     </>
