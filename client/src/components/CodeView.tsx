@@ -1,7 +1,9 @@
-import { useState } from 'react';
 import { CodeHighlight } from '@mantine/code-highlight';
 import { Divider, Group, Paper, ScrollArea, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
+
 import type { CodeFinding, Site } from '../types';
+
 import { SeverityBadge } from './SeverityBadge';
 
 interface CodeViewProps {
@@ -42,8 +44,8 @@ export function CodeView({ site }: CodeViewProps) {
               const hasVuln = findings?.some((f) => f.vulnerabilities.length > 0);
               return (
                 <div
-                  key={idx}
                   className={`code-line ${findings ? 'has-finding' : ''} ${hasVuln ? 'has-vuln' : ''}`}
+                  key={idx}
                   onClick={() => findings && setSelectedFinding(findings[0])}
                 >
                   <span className="line-number">{lineNum}</span>
@@ -70,7 +72,7 @@ export function CodeView({ site }: CodeViewProps) {
             </div>
             {selectedFinding.vulnerabilities.length > 0 && (
               <div>
-                <Text size="sm" fw={600} mb="xs">
+                <Text fw={600} mb="xs" size="sm">
                   Vulnerabilities
                 </Text>
                 <Stack gap="xs">

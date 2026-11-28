@@ -1,5 +1,6 @@
 import { Accordion, Alert, Tabs, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
+
 import type {
   CodeAnalysisError,
   CodeFinding,
@@ -9,6 +10,7 @@ import type {
   PrefilterCandidate,
   Site,
 } from '../types';
+
 import { CookiesPanel } from './CookiesPanel';
 import { FindingCard } from './FindingCard';
 import { HeadersPanel } from './HeadersPanel';
@@ -26,11 +28,11 @@ export function FindingsView({ site }: FindingsViewProps) {
 
   const groupedFindings: Record<FindingTabKey, CodeFinding[]> = {
     all: site.code_analysis,
-    vulnerabilities: site.code_analysis.filter((f) => f.vulnerabilities.length > 0),
-    scripts: site.code_analysis.filter((f) => f.type.startsWith('script')),
-    forms: site.code_analysis.filter((f) => f.type === 'form'),
-    secrets: site.code_analysis.filter((f) => f.type === 'secret'),
     comments: site.code_analysis.filter((f) => f.type === 'comment'),
+    forms: site.code_analysis.filter((f) => f.type === 'form'),
+    scripts: site.code_analysis.filter((f) => f.type.startsWith('script')),
+    secrets: site.code_analysis.filter((f) => f.type === 'secret'),
+    vulnerabilities: site.code_analysis.filter((f) => f.vulnerabilities.length > 0),
   };
 
   return (
@@ -65,7 +67,7 @@ export function FindingsView({ site }: FindingsViewProps) {
           ([key, findings]) => (
             <Tabs.Panel key={key} value={key}>
               {findings.length === 0 ? (
-                <Text c="dimmed" ta="center" mt="xl">
+                <Text c="dimmed" mt="xl" ta="center">
                   ✅ No {key} found
                 </Text>
               ) : (

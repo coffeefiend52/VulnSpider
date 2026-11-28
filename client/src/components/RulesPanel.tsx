@@ -1,5 +1,7 @@
 import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+
 import type { PrefilterCandidate } from '../types';
+
 import { SeverityBadge } from './SeverityBadge';
 
 interface RulesPanelProps {
@@ -9,15 +11,15 @@ interface RulesPanelProps {
 const SEVERITY_RANK: Record<PrefilterCandidate['severity'], number> = {
   critical: 0,
   high: 1,
-  medium: 2,
-  low: 3,
   info: 4,
+  low: 3,
+  medium: 2,
 };
 
 export function RulesPanel({ candidates }: RulesPanelProps) {
   if (candidates.length === 0) {
     return (
-      <Text c="dimmed" ta="center" mt="xl">
+      <Text c="dimmed" mt="xl" ta="center">
         ✅ No pre-filter rules matched
       </Text>
     );
@@ -30,8 +32,8 @@ export function RulesPanel({ candidates }: RulesPanelProps) {
   return (
     <Stack gap="sm">
       <Text c="dimmed" size="xs">
-        Rule hits are places to look, not confirmed vulnerabilities. Check each one
-        against the code before acting on it.
+        Rule hits are places to look, not confirmed vulnerabilities. Check each one against the code
+        before acting on it.
       </Text>
       {sorted.map((candidate, idx) => (
         <Paper

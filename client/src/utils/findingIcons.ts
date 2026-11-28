@@ -1,14 +1,14 @@
 import type { FindingType } from '../types';
 
 const ICONS: Record<FindingType, string> = {
-  'script:external': '🔗',
-  'script:internal': '📜',
-  'script:in-element': '⚡',
-  form: '📝',
   comment: '💬',
-  secret: '🔐',
-  package: '📦',
+  form: '📝',
   link: '🌐',
+  package: '📦',
+  'script:external': '🔗',
+  'script:in-element': '⚡',
+  'script:internal': '📜',
+  secret: '🔐',
 };
 
 export function getTypeIcon(type: FindingType): string {

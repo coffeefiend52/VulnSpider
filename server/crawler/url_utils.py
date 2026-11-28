@@ -27,14 +27,14 @@ def _is_ssrf_safe(hostname: str) -> bool:
     return bool(addresses)
 
 
-def safe_get(url, headers=None, timeout=10, max_redirects=10):
+def safe_get(url, headers=None, max_redirects=10, timeout=10):
     """
     Drop-in replacement for requests.get() that validates every redirect hop
     against SSRF rules before following it.
     """
     for _ in range(max_redirects + 1):
         response = requests.get(
-            url, headers=headers, timeout=timeout, allow_redirects=False
+            url, allow_redirects=False, headers=headers, timeout=timeout
         )
         if response.is_redirect:
             location = response.headers.get("Location", "")

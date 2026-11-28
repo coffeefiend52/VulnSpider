@@ -1,30 +1,22 @@
-import { useEffect, useState } from 'react';
-import {
-  Badge,
-  Button,
-  Group,
-  Paper,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  Title,
-} from '@mantine/core';
+import { Badge, Button, Group, Paper, Select, Stack, Text, Textarea, Title } from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
-import { API_URL } from '../api';
+import { useEffect, useState } from 'react';
+
 import type { ChecklistItem, Scan, Target } from '../types';
+
+import { API_URL } from '../api';
 import { SeverityBadge } from './SeverityBadge';
 
 type Status = ChecklistItem['status'];
 
-const STATUS_OPTIONS: { value: Status; label: string }[] = [
-  { value: 'open', label: 'Open' },
-  { value: 'confirmed', label: 'Confirmed' },
-  { value: 'false_positive', label: 'False positive' },
-  { value: 'fixed', label: 'Fixed' },
+const STATUS_OPTIONS: { label: string; value: Status }[] = [
+  { label: 'Open', value: 'open' },
+  { label: 'Confirmed', value: 'confirmed' },
+  { label: 'False positive', value: 'false_positive' },
+  { label: 'Fixed', value: 'fixed' },
 ];
 
-const FILTER_OPTIONS = [{ value: '', label: 'All statuses' }, ...STATUS_OPTIONS];
+const FILTER_OPTIONS = [{ label: 'All statuses', value: '' }, ...STATUS_OPTIONS];
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`);
@@ -34,11 +26,11 @@ async function getJson<T>(path: string): Promise<T> {
 
 export function ChecklistPage() {
   const [targets, setTargets] = useState<Target[]>([]);
-  const [targetId, setTargetId] = useState<number | null>(null);
+  const [targetId, setTargetId] = useState<null | number>(null);
   const [scans, setScans] = useState<Scan[]>([]);
   const [items, setItems] = useState<ChecklistItem[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<null | string>(null);
 
   useEffect(() => {
     getJson<{ targets: Target[] }>('/targets')
@@ -62,11 +54,14 @@ export function ChecklistPage() {
       .catch((e: Error) => setError(e.message));
   }, [targetId]);
 
-  const saveItem = async (fingerprint: string, body: Partial<Pick<ChecklistItem, 'status' | 'notes'>>) => {
+  const saveItem = async (
+    fingerprint: string,
+    body: Partial<Pick<ChecklistItem, 'notes' | 'status'>>,
+  ) => {
     const response = await fetch(`${API_URL}/targets/${targetId}/checklist/${fingerprint}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+      method: 'PATCH',
     });
     if (!response.ok) setError(`Could not save change (${response.status})`);
   };
@@ -92,7 +87,7 @@ export function ChecklistPage() {
 
   if (targets.length === 0 && !error) {
     return (
-      <Text c="dimmed" ta="center" mt="xl">
+      <Text c="dimmed" mt="xl" ta="center">
         No targets yet. Run a scan and its checklist will appear here.
       </Text>
     );
@@ -105,8 +100,8 @@ export function ChecklistPage() {
           <Select
             allowDeselect={false}
             data={targets.map((t) => ({
-              value: String(t.id),
               label: `${t.base_url} (${t.scan_count} scan${t.scan_count === 1 ? '' : 's'})`,
+              value: String(t.id),
             }))}
             label="Target"
             onChange={(v) => setTargetId(v ? Number(v) : null)}
@@ -142,7 +137,13 @@ export function ChecklistPage() {
               {scans.map((scan) => (
                 <Group gap="sm" key={scan.id}>
                   <Badge
-                    color={scan.status === 'complete' ? 'teal' : scan.status === 'failed' ? 'red' : 'blue'}
+                    color={
+                      scan.status === 'complete'
+                        ? 'teal'
+                        : scan.status === 'failed'
+                          ? 'red'
+                          : 'blue'
+                    }
                     size="sm"
                     variant="light"
                   >
@@ -151,7 +152,7 @@ export function ChecklistPage() {
                   <Text size="sm">{new Date(scan.started_at).toLocaleString()}</Text>
                   <Text c="dimmed" size="xs">
                     max {scan.options.max_pages as number} pages, depth{' '}
-                    {(scan.options.max_depth as number | null) ?? 'unlimited'}
+                    {(scan.options.max_depth as null | number) ?? 'unlimited'}
                   </Text>
                 </Group>
               ))}
@@ -172,15 +173,17 @@ export function ChecklistPage() {
         </Group>
 
         {visibleItems.length === 0 ? (
-          <Text c="dimmed" ta="center" mt="md">
-            {items.length === 0 ? 'No checklist items for this target yet.' : 'Nothing matches this filter.'}
+          <Text c="dimmed" mt="md" ta="center">
+            {items.length === 0
+              ? 'No checklist items for this target yet.'
+              : 'Nothing matches this filter.'}
           </Text>
         ) : (
           <Stack gap="sm">
             {visibleItems.map((item) => (
               <Paper key={item.fingerprint} p="md" radius="md" withBorder>
                 <Group align="flex-start" justify="space-between" wrap="nowrap">
-                  <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+                  <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
                     <Group gap="xs">
                       <SeverityBadge severity={item.severity} />
                       <Text fw={600} size="sm" style={{ wordBreak: 'break-word' }}>

@@ -1,30 +1,36 @@
 import { MantineProvider } from '@mantine/core';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { ChecklistPage } from './ChecklistPage';
 
-const target = { id: 1, base_url: 'https://ctf.example', created_at: '2026-01-01T00:00:00+00:00', scan_count: 1 };
-const scan = {
+const target = {
+  base_url: 'https://ctf.example',
+  created_at: '2026-01-01T00:00:00+00:00',
   id: 1,
-  started_at: '2026-01-01T00:00:00+00:00',
+  scan_count: 1,
+};
+const scan = {
   finished_at: '2026-01-01T00:00:01+00:00',
-  options: { max_pages: 5, max_depth: null, respect_robots: false, model: 'm' },
+  id: 1,
+  options: { max_depth: null, max_pages: 5, model: 'm', respect_robots: false },
+  started_at: '2026-01-01T00:00:00+00:00',
   status: 'complete',
 };
 const item = {
   fingerprint: 'abc123',
+  first_seen_scan_id: 1,
   kind: 'dom-sink',
+  last_seen_scan_id: 1,
+  notes: '',
   page_path: '/',
-  title: 'dom-innerhtml',
   severity: 'high',
   status: 'open',
-  notes: '',
-  first_seen_scan_id: 1,
-  last_seen_scan_id: 1,
+  title: 'dom-innerhtml',
 };
 
 function jsonResponse(body: unknown, ok = true, status = 200) {
-  return { ok, status, json: async () => body } as unknown as Response;
+  return { json: async () => body, ok, status } as unknown as Response;
 }
 
 function renderPage() {

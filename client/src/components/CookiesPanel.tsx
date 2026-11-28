@@ -1,5 +1,7 @@
 import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+
 import type { CookieFinding } from '../types';
+
 import { SeverityBadge } from './SeverityBadge';
 
 interface CookiesPanelProps {
@@ -9,7 +11,7 @@ interface CookiesPanelProps {
 export function CookiesPanel({ findings }: CookiesPanelProps) {
   if (findings.length === 0) {
     return (
-      <Text c="dimmed" ta="center" mt="xl">
+      <Text c="dimmed" mt="xl" ta="center">
         ✅ No Set-Cookie headers found on this page
       </Text>
     );
@@ -40,7 +42,7 @@ export function CookiesPanel({ findings }: CookiesPanelProps) {
             <Stack gap="xs">
               {cookie.issues.map((issue, i) => (
                 <Paper className={`vuln-paper vuln-${issue.severity}`} key={i} p="sm" radius="sm">
-                  <Group gap="xs" mb={4} justify="space-between">
+                  <Group gap="xs" justify="space-between" mb={4}>
                     <Text fw={600} size="sm">
                       {issue.attribute}
                     </Text>

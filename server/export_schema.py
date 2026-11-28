@@ -26,14 +26,14 @@ from schemas import (
 # reference (Vulnerability, RobotsTxtResult, ...) gets pulled in automatically
 # as its own named definition.
 _ENTRY_POINTS = {
+    "ChecklistResponse": ChecklistResponse,
+    "ModelsResponse": ModelsResponse,
+    "ScansResponse": ScansResponse,
     "Site": Site,
-    "SsePageEvent": SsePageEvent,
     "SseDoneEvent": SseDoneEvent,
     "SseErrorEvent": SseErrorEvent,
-    "ModelsResponse": ModelsResponse,
+    "SsePageEvent": SsePageEvent,
     "TargetsResponse": TargetsResponse,
-    "ScansResponse": ScansResponse,
-    "ChecklistResponse": ChecklistResponse,
 }
 
 # Site is deliberately excluded from the root "properties" below (though its
@@ -88,10 +88,10 @@ def build_bundle() -> dict:
     bundle = {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "definitions": definitions,
-        "type": "object",
         "properties": {
             name: {"$ref": f"#/definitions/{name}"} for name in _ROOT_PROPERTIES
         },
+        "type": "object",
     }
     _clean(bundle)
     return bundle

@@ -1,5 +1,7 @@
 import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+
 import type { HeaderFinding } from '../types';
+
 import { SeverityBadge } from './SeverityBadge';
 
 interface HeadersPanelProps {
@@ -9,7 +11,7 @@ interface HeadersPanelProps {
 export function HeadersPanel({ findings }: HeadersPanelProps) {
   if (findings.length === 0) {
     return (
-      <Text c="dimmed" ta="center" mt="xl">
+      <Text c="dimmed" mt="xl" ta="center">
         ✅ All security headers are present and correctly configured
       </Text>
     );
@@ -19,7 +21,7 @@ export function HeadersPanel({ findings }: HeadersPanelProps) {
     <Stack gap="sm">
       {findings.map((finding, idx) => (
         <Paper className={`vuln-paper vuln-${finding.severity}`} key={idx} p="sm" radius="sm">
-          <Group gap="xs" mb={4} justify="space-between">
+          <Group gap="xs" justify="space-between" mb={4}>
             <Group gap="xs">
               <Text fw={600} size="sm">
                 {finding.header}

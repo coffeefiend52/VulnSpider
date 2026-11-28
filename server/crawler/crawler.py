@@ -53,7 +53,7 @@ def fetch_linked_scripts(soup, page_url, headers=None, model=OLLAMA_MODEL):
                 js_response.text, content_type="js", model=model
             )
             if "error" in scan:
-                errors.append({"source": parsed_src.path, "message": scan["error"]})
+                errors.append({"message": scan["error"], "source": parsed_src.path})
             findings = scan.get("results", [])
             for finding in findings:
                 finding["source"] = parsed_src.path
@@ -89,7 +89,7 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
 
     if "error" in html_scan:
         code_analysis_errors.insert(
-            0, {"source": "page", "message": html_scan["error"]}
+            0, {"message": html_scan["error"], "source": "page"}
         )
 
     prefilter_candidates = [
@@ -97,15 +97,15 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
     ]
 
     page_data = {
-        "path": parsed_url.path or "/",
-        "html_content": base64.b64encode(raw_html.encode("utf-8")).decode("utf-8"),
-        "links": [],
-        "response_headers": [f"{k}: {v}" for k, v in response.headers.items()],
         "code_analysis": html_findings + script_findings,
         "code_analysis_errors": code_analysis_errors,
-        "prefilter_candidates": prefilter_candidates + script_candidates,
-        "header_analysis": analyze_headers(dict(response.headers)),
         "cookie_analysis": analyze_cookies_from_response(response),
+        "header_analysis": analyze_headers(dict(response.headers)),
+        "html_content": base64.b64encode(raw_html.encode("utf-8")).decode("utf-8"),
+        "links": [],
+        "path": parsed_url.path or "/",
+        "prefilter_candidates": prefilter_candidates + script_candidates,
+        "response_headers": [f"{k}: {v}" for k, v in response.headers.items()],
     }
 
     # Collect hrefs from standard and framework-specific link attributes
@@ -123,8 +123,8 @@ def process_page(url, headers=None, model=OLLAMA_MODEL):
                 simplified_type = "absolute" if url_type == "absolute" else "relative"
                 page_data["links"].append(
                     {
-                        "type": simplified_type,
                         "link": value,
+                        "type": simplified_type,
                     }
                 )
 
@@ -165,11 +165,11 @@ def crawl_website_stream(
     start_url,
     base_url,
     headers=None,
-    max_pages=50,
     max_depth=None,
-    respect_robots=False,
+    max_pages=50,
     max_workers=5,
     model=OLLAMA_MODEL,
+    respect_robots=False,
 ):
     """
     Generator that yields SSE event dicts as pages are crawled.
@@ -223,7 +223,7 @@ def crawl_website_stream(
                 try:
                     page_data, soup = future.result()
                     crawled_urls.add(url)
-                    yield {"type": "page", "page": page_data}
+                    yield {"page": page_data, "type": "page"}
 
                     if max_depth is None or depth < max_depth:
                         for new_url in extract_links(soup, base_url):
@@ -237,4 +237,4 @@ def crawl_website_stream(
                 except requests.RequestException as e:
                     logger.warning("Failed to fetch %s: %s", url, e)
 
-    yield {"type": "done", "certificate": certificate, "robots_txt": robots_txt}
+    yield {"certificate": certificate, "robots_txt": robots_txt, "type": "done"}

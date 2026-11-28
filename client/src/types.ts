@@ -22,40 +22,46 @@ export type {
   Vulnerability,
 } from './types.generated';
 
-import type { CodeFinding, RobotsTxtResult, SseDoneEvent, Site, Vulnerability } from './types.generated';
+import type {
+  CodeFinding,
+  RobotsTxtResult,
+  Site,
+  SseDoneEvent,
+  Vulnerability,
+} from './types.generated';
 
 export type SeverityLevel = Vulnerability['severity'];
 export type FindingType = CodeFinding['type'];
 
 export interface ScanData {
   certificate: SseDoneEvent['certificate'];
+  robots_txt: null | RobotsTxtResult;
   sites: Site[];
-  robots_txt: RobotsTxtResult | null;
 }
 
 export interface PathCardStats {
-  total: number;
-  vulnerabilities: number;
   critical: number;
   high: number;
   medium: number;
+  total: number;
+  vulnerabilities: number;
 }
 
 export interface OverallStatsData {
-  totalPages: number;
-  totalFindings: number;
   critical: number;
   high: number;
-  medium: number;
   low: number;
+  medium: number;
+  totalFindings: number;
+  totalPages: number;
 }
 
-export type ViewMode = 'findings' | 'code';
+export type ViewMode = 'code' | 'findings';
 
 export type FindingTabKey =
   | 'all'
-  | 'vulnerabilities'
-  | 'scripts'
+  | 'comments'
   | 'forms'
+  | 'scripts'
   | 'secrets'
-  | 'comments';
+  | 'vulnerabilities';

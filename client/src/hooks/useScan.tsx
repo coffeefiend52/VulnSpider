@@ -1,13 +1,15 @@
-import { useState } from 'react';
 import { notifications } from '@mantine/notifications';
 import { IconCheck, IconX } from '@tabler/icons-react';
-import { API_URL } from '../api';
+import { useState } from 'react';
+
 import type { ScanData, Site, SseDoneEvent, SseErrorEvent, SsePageEvent } from '../types';
 
-type SseEvent = SsePageEvent | SseDoneEvent | SseErrorEvent;
+import { API_URL } from '../api';
+
+type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent;
 
 export function useScan() {
-  const [scanData, setScanData] = useState<ScanData | null>(null);
+  const [scanData, setScanData] = useState<null | ScanData>(null);
   const [selectedPath, setSelectedPath] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [scanProgress, setScanProgress] = useState<number>(0);
@@ -16,7 +18,7 @@ export function useScan() {
     url: string,
     respectRobots: boolean,
     maxPages: number,
-    maxDepth: number | '',
+    maxDepth: '' | number,
     model: string,
   ) => {
     setLoading(true);
@@ -25,24 +27,24 @@ export function useScan() {
     setSelectedPath('');
 
     const notifId = notifications.show({
-      loading: true,
-      title: 'Scanning…',
-      message: 'Connecting…',
       autoClose: false,
+      loading: true,
+      message: 'Connecting…',
+      title: 'Scanning…',
       withCloseButton: false,
     });
 
     try {
       const response = await fetch(`${API_URL}/crawl`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          url,
-          respect_robots: respectRobots,
           max_pages: maxPages,
           model,
+          respect_robots: respectRobots,
+          url,
           ...(maxDepth !== '' ? { max_depth: maxDepth } : {}),
         }),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
       });
 
       if (!response.ok) {
@@ -82,20 +84,20 @@ export function useScan() {
                 code_analysis_errors: Array.isArray(event.page.code_analysis_errors)
                   ? event.page.code_analysis_errors
                   : [],
-                prefilter_candidates: Array.isArray(event.page.prefilter_candidates)
-                  ? event.page.prefilter_candidates
+                cookie_analysis: Array.isArray(event.page.cookie_analysis)
+                  ? event.page.cookie_analysis
                   : [],
                 header_analysis: Array.isArray(event.page.header_analysis)
                   ? event.page.header_analysis
                   : [],
-                cookie_analysis: Array.isArray(event.page.cookie_analysis)
-                  ? event.page.cookie_analysis
+                prefilter_candidates: Array.isArray(event.page.prefilter_candidates)
+                  ? event.page.prefilter_candidates
                   : [],
               };
               pageCount++;
               setScanProgress(pageCount);
               setScanData((prev) => {
-                const base = prev ?? { certificate: null, sites: [], robots_txt: null };
+                const base = prev ?? { certificate: null, robots_txt: null, sites: [] };
                 return { ...base, sites: [...base.sites, site] };
               });
               if (firstPage) {
@@ -103,11 +105,11 @@ export function useScan() {
                 setSelectedPath(site.path);
               }
               notifications.update({
+                autoClose: false,
                 id: notifId,
                 loading: true,
-                title: 'Scanning…',
                 message: `Scanned ${pageCount} page${pageCount !== 1 ? 's' : ''}…`,
-                autoClose: false,
+                title: 'Scanning…',
                 withCloseButton: false,
               });
             } else if (event.type === 'done') {
@@ -117,13 +119,13 @@ export function useScan() {
                   : null,
               );
               notifications.update({
-                id: notifId,
-                loading: false,
-                title: 'Scan complete',
-                message: `Found ${pageCount} page${pageCount !== 1 ? 's' : ''}.`,
+                autoClose: 4000,
                 color: 'teal',
                 icon: <IconCheck size={16} />,
-                autoClose: 4000,
+                id: notifId,
+                loading: false,
+                message: `Found ${pageCount} page${pageCount !== 1 ? 's' : ''}.`,
+                title: 'Scan complete',
                 withCloseButton: true,
               });
             } else if (event.type === 'error') {
@@ -135,13 +137,13 @@ export function useScan() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'An unknown error occurred';
       notifications.update({
-        id: notifId,
-        loading: false,
-        title: 'Scan failed',
-        message: msg,
+        autoClose: 6000,
         color: 'red',
         icon: <IconX size={16} />,
-        autoClose: 6000,
+        id: notifId,
+        loading: false,
+        message: msg,
+        title: 'Scan failed',
         withCloseButton: true,
       });
     } finally {
@@ -152,12 +154,12 @@ export function useScan() {
   const reset = () => setScanData(null);
 
   return {
+    loading,
+    reset,
     scanData,
+    scanProgress,
     selectedPath,
     setSelectedPath,
-    loading,
-    scanProgress,
     startScan,
-    reset,
   };
 }

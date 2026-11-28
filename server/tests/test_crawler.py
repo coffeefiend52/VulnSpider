@@ -7,10 +7,10 @@ from crawler import crawler as crawler_module
 
 def _fake_response(text, headers=None):
     return SimpleNamespace(
-        text=text,
         headers=headers or {},
         raise_for_status=lambda: None,
         raw=SimpleNamespace(headers=SimpleNamespace(getlist=lambda name: [])),
+        text=text,
     )
 
 
@@ -31,7 +31,7 @@ class TestProcessPageErrorSurfacing:
         page_data, _soup = crawler_module.process_page("https://example.com/")
 
         assert page_data["code_analysis_errors"] == [
-            {"source": "page", "message": "boom"}
+            {"message": "boom", "source": "page"}
         ]
         assert page_data["code_analysis"] == []
 
@@ -70,7 +70,7 @@ class TestFetchLinkedScriptsErrorSurfacing:
         )
 
         assert findings == []
-        assert errors == [{"source": "/app.js", "message": "timed out"}]
+        assert errors == [{"message": "timed out", "source": "/app.js"}]
 
     def test_clean_script_scan_has_no_errors(self, monkeypatch):
         soup = BeautifulSoup('<script src="/app.js"></script>', "html.parser")

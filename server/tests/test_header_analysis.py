@@ -23,11 +23,11 @@ def test_no_headers_present_flags_all_rules():
 def test_fully_configured_headers_produce_no_findings():
     headers = {
         "Content-Security-Policy": "default-src 'self'",
-        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-        "X-Frame-Options": "DENY",
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "strict-origin-when-cross-origin",
         "Permissions-Policy": "camera=()",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
     }
     assert analyze_headers(headers) == []
 

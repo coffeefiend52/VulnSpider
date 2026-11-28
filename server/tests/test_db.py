@@ -3,42 +3,42 @@ import pytest
 import db
 
 BASE = "https://ctf.example"
-OPTIONS = {"max_pages": 5, "max_depth": None, "respect_robots": False, "model": "m"}
+OPTIONS = {"max_depth": None, "max_pages": 5, "model": "m", "respect_robots": False}
 
 
-def _page(path="/", candidates=(), llm=(), headers=(), cookies=()):
+def _page(candidates=(), cookies=(), headers=(), llm=(), path="/"):
     return {
+        "code_analysis": list(llm),
+        "cookie_analysis": list(cookies),
+        "header_analysis": list(headers),
         "path": path,
         "prefilter_candidates": list(candidates),
-        "code_analysis": list(llm),
-        "header_analysis": list(headers),
-        "cookie_analysis": list(cookies),
     }
 
 
 def _candidate(rule_id="dom-innerhtml", snippet="el.innerHTML = x;", source="page"):
     return {
-        "source": source,
-        "rule_id": rule_id,
-        "kind": "dom-sink",
-        "severity": "high",
-        "line": 3,
-        "snippet": snippet,
         "description": "sink",
+        "kind": "dom-sink",
+        "line": 3,
         "recommendation": "fix it",
+        "rule_id": rule_id,
+        "severity": "high",
+        "snippet": snippet,
+        "source": source,
     }
 
 
 def _llm(content="el.innerHTML = q;"):
     return {
-        "type": "script:internal",
-        "lines": [7],
         "content": content,
+        "lines": [7],
+        "type": "script:internal",
         "vulnerabilities": [
             {
-                "severity": "medium",
                 "description": "XSS risk",
                 "recommendation": "sanitize",
+                "severity": "medium",
             }
         ],
     }
@@ -46,27 +46,27 @@ def _llm(content="el.innerHTML = q;"):
 
 def _header(present=False):
     return {
+        "description": "no CSP",
         "header": "Content-Security-Policy",
         "present": present,
-        "value": "default-src 'self'" if present else None,
-        "severity": "high",
-        "description": "no CSP",
         "recommendation": "add CSP",
+        "severity": "high",
+        "value": "default-src 'self'" if present else None,
     }
 
 
 def _cookie():
     return {
-        "name": "sid",
-        "raw": "sid=abc",
         "issues": [
             {
-                "severity": "medium",
                 "attribute": "HttpOnly",
                 "description": "d",
                 "recommendation": "r",
+                "severity": "medium",
             }
         ],
+        "name": "sid",
+        "raw": "sid=abc",
     }
 
 
@@ -81,9 +81,9 @@ def test_record_scan_creates_target_scan_and_observations(isolated_db):
         [
             _page(
                 candidates=[_candidate()],
-                llm=[_llm()],
-                headers=[_header()],
                 cookies=[_cookie()],
+                headers=[_header()],
+                llm=[_llm()],
             )
         ],
         "complete",
@@ -132,7 +132,7 @@ def test_rescan_updates_existing_items_and_keeps_status_and_notes(isolated_db):
     (item,) = db.list_checklist(target["id"])
 
     assert db.update_checklist_item(
-        target["id"], item["fingerprint"], status="confirmed", notes="reproduced on /"
+        target["id"], item["fingerprint"], notes="reproduced on /", status="confirmed"
     )
 
     second_scan = db.record_scan(
@@ -197,7 +197,7 @@ def test_markdown_export_has_one_checkbox_per_item(isolated_db):
     (target,) = db.list_targets()
     first = db.list_checklist(target["id"])[0]
     db.update_checklist_item(
-        target["id"], first["fingerprint"], status="confirmed", notes="yes"
+        target["id"], first["fingerprint"], notes="yes", status="confirmed"
     )
 
     markdown = db.export_checklist_markdown(target["id"])

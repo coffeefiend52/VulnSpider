@@ -1,5 +1,7 @@
 import { Accordion, Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+
 import type { CodeFinding } from '../types';
+
 import { getTypeIcon } from '../utils/findingIcons';
 import { SeverityBadge } from './SeverityBadge';
 
@@ -12,14 +14,14 @@ export function FindingCard({ finding, idx }: FindingCardProps) {
   const hasVulnerabilities = finding.vulnerabilities.length > 0;
 
   return (
-    <Accordion.Item value={String(idx)} className={hasVulnerabilities ? 'has-vuln' : ''}>
+    <Accordion.Item className={hasVulnerabilities ? 'has-vuln' : ''} value={String(idx)}>
       <Accordion.Control>
         <Group gap="sm">
           <Text size="sm">{getTypeIcon(finding.type)}</Text>
-          <Text size="sm" fw={600}>
+          <Text fw={600} size="sm">
             {finding.type}
           </Text>
-          <Text size="xs" c="dimmed">
+          <Text c="dimmed" size="xs">
             Line{Array.isArray(finding.lines) ? 's' : ''}:{' '}
             {Array.isArray(finding.lines) ? finding.lines.join(', ') : finding.lines}
           </Text>
@@ -41,7 +43,7 @@ export function FindingCard({ finding, idx }: FindingCardProps) {
           </div>
           {finding.vulnerabilities.length > 0 && (
             <div>
-              <Text size="sm" fw={600} mb="xs">
+              <Text fw={600} mb="xs" size="sm">
                 Vulnerabilities
               </Text>
               <Stack gap="xs">

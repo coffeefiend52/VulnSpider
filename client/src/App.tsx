@@ -1,8 +1,16 @@
-import { useState } from 'react';
 import { Badge, Button, Divider, Group, ScrollArea, Stack, Text, Title } from '@mantine/core';
-import { IconCheckbox, IconCode, IconFileText, IconSearch, IconShieldCheck } from '@tabler/icons-react';
+import {
+  IconCheckbox,
+  IconCode,
+  IconFileText,
+  IconSearch,
+  IconShieldCheck,
+} from '@tabler/icons-react';
+import { useState } from 'react';
 
 import './App.css';
+import type { ViewMode } from './types';
+
 import { ChecklistPage } from './components/ChecklistPage';
 import { CodeView } from './components/CodeView';
 import { FindingsView } from './components/FindingsView';
@@ -11,19 +19,18 @@ import { PathCard } from './components/PathCard';
 import { RobotsTxtPanel } from './components/RobotsTxtPanel';
 import { ScanForm } from './components/ScanForm';
 import { useScan } from './hooks/useScan';
-import type { ViewMode } from './types';
 
-type Page = 'scan' | 'checklist';
+type Page = 'checklist' | 'scan';
 
 function App() {
-  const { scanData, selectedPath, setSelectedPath, loading, scanProgress, startScan, reset } =
+  const { loading, reset, scanData, scanProgress, selectedPath, setSelectedPath, startScan } =
     useScan();
   const [viewMode, setViewMode] = useState<ViewMode>('findings');
   const [page, setPage] = useState<Page>('scan');
 
   const header = (
     <header className="app-header">
-      <Group gap="xs" h="100%" px="md" justify="space-between" wrap="nowrap" style={{ flex: 1 }}>
+      <Group gap="xs" h="100%" justify="space-between" px="md" style={{ flex: 1 }} wrap="nowrap">
         <Group gap="xs">
           <IconShieldCheck size={24} />
           <Title order={3}>Web Vulnerability Scanner</Title>
@@ -112,8 +119,8 @@ function App() {
                 <PathCard
                   isSelected={selectedPath === site.path}
                   key={site.path}
-                  site={site}
                   onClick={() => setSelectedPath(site.path)}
+                  site={site}
                 />
               ))}
             </Stack>
@@ -130,7 +137,7 @@ function App() {
             )}
             <Divider />
             <div className="navbar-footer-section">
-              <Text fw={600} size="sm" mb="xs">
+              <Text fw={600} mb="xs" size="sm">
                 Overall Statistics
               </Text>
               <OverallStats scanData={scanData} />

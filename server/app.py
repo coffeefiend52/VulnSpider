@@ -21,8 +21,8 @@ from schemas import (
 )
 
 logging.basicConfig(
-    level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    level=logging.INFO,
 )
 logger = logging.getLogger(__name__)
 
@@ -49,8 +49,8 @@ class CrawlRequestSchema(Schema):
         validate=lambda x: 1 <= x <= 200 or ValueError("must be between 1 and 200"),
     )
     max_depth = fields.Int(
-        missing=None,
         allow_none=True,
+        missing=None,
         validate=lambda x: x is None
         or (1 <= x <= 20 or ValueError("must be between 1 and 20")),
     )
@@ -101,10 +101,10 @@ def crawl():
         return jsonify({"error": err.messages}), 400
 
     options = {
-        "max_pages": params["max_pages"],
         "max_depth": params["max_depth"],
-        "respect_robots": params["respect_robots"],
+        "max_pages": params["max_pages"],
         "model": params["model"],
+        "respect_robots": params["respect_robots"],
     }
 
     def generate():
@@ -115,17 +115,17 @@ def crawl():
                 params["url"],
                 params["base_url"],
                 headers=params["headers"],
-                max_pages=params["max_pages"],
                 max_depth=params["max_depth"],
-                respect_robots=params["respect_robots"],
+                max_pages=params["max_pages"],
                 model=params["model"],
+                respect_robots=params["respect_robots"],
             ):
                 if event["type"] == "page":
                     pages.append(event["page"])
                 yield f"data: {json.dumps(_validate_sse_event(event))}\n\n"
             status = "complete"
         except Exception as e:
-            error_event = _validate_sse_event({"type": "error", "message": str(e)})
+            error_event = _validate_sse_event({"message": str(e), "type": "error"})
             yield f"data: {json.dumps(error_event)}\n\n"
         finally:
             try:
@@ -135,11 +135,11 @@ def crawl():
 
     return Response(
         stream_with_context(generate()),
-        mimetype="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
         },
+        mimetype="text/event-stream",
     )
 
 
@@ -149,7 +149,7 @@ def list_models():
         resp = http_client.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
         resp.raise_for_status()
         models = [m["name"] for m in resp.json().get("models", [])]
-        payload = ModelsResponse().dump({"models": models, "default": OLLAMA_MODEL})
+        payload = ModelsResponse().dump({"default": OLLAMA_MODEL, "models": models})
         ModelsResponse().load(payload)
         return jsonify(payload), 200
     except http_client.RequestException as e:
@@ -157,9 +157,9 @@ def list_models():
         return (
             jsonify(
                 {
+                    "default": OLLAMA_MODEL,
                     "error": "Could not reach Ollama API",
                     "models": [],
-                    "default": OLLAMA_MODEL,
                 }
             ),
             502,
@@ -196,8 +196,8 @@ def patch_checklist_item(target_id, fingerprint):
         updated = db.update_checklist_item(
             target_id,
             fingerprint,
-            status=body.get("status"),
             notes=body.get("notes"),
+            status=body.get("status"),
         )
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -217,4 +217,4 @@ def export_checklist(target_id):
 
 @app.route("/health", methods=["GET"])
 def health_check():
-    return jsonify({"status": "healthy", "service": "ai_web_crawler_security"}), 200
+    return jsonify({"service": "ai_web_crawler_security", "status": "healthy"}), 200

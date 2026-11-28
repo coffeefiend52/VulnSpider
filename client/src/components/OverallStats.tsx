@@ -1,4 +1,5 @@
 import { Group, Stack, Text } from '@mantine/core';
+
 import type { OverallStatsData, ScanData } from '../types';
 
 interface OverallStatsProps {
@@ -8,14 +9,14 @@ interface OverallStatsProps {
 export function OverallStats({ scanData }: OverallStatsProps) {
   const allFindings = scanData.sites.flatMap((s) => s.code_analysis);
   const stats: OverallStatsData = {
-    totalPages: scanData.sites.length,
-    totalFindings: allFindings.length,
     critical: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'critical'))
       .length,
     high: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'high')).length,
+    low: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'low')).length,
     medium: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'medium'))
       .length,
-    low: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'low')).length,
+    totalFindings: allFindings.length,
+    totalPages: scanData.sites.length,
   };
 
   return (

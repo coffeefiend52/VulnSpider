@@ -1,17 +1,16 @@
 import { Badge, Card, Group, Text } from '@mantine/core';
 import { IconFileText } from '@tabler/icons-react';
+
 import type { PathCardStats, Site } from '../types';
 
 interface PathCardProps {
-  site: Site;
   isSelected: boolean;
   onClick: () => void;
+  site: Site;
 }
 
-export function PathCard({ site, isSelected, onClick }: PathCardProps) {
+export function PathCard({ isSelected, onClick, site }: PathCardProps) {
   const stats: PathCardStats = {
-    total: site.code_analysis.length,
-    vulnerabilities: site.code_analysis.filter((f) => f.vulnerabilities.length > 0).length,
     critical: site.code_analysis.filter((f) =>
       f.vulnerabilities.some((v) => v.severity === 'critical'),
     ).length,
@@ -19,6 +18,8 @@ export function PathCard({ site, isSelected, onClick }: PathCardProps) {
       .length,
     medium: site.code_analysis.filter((f) => f.vulnerabilities.some((v) => v.severity === 'medium'))
       .length,
+    total: site.code_analysis.length,
+    vulnerabilities: site.code_analysis.filter((f) => f.vulnerabilities.length > 0).length,
   };
 
   const maxSeverity =

@@ -53,13 +53,13 @@ def _rule(
     flags: int = 0,
 ) -> Rule:
     return Rule(
+        content_types=frozenset(content_types),
+        description=description,
         id=id,
         kind=kind,
-        severity=severity,
         pattern=re.compile(pattern, flags),
-        description=description,
         recommendation=recommendation,
-        content_types=frozenset(content_types),
+        severity=severity,
     )
 
 
@@ -334,13 +334,13 @@ def run_rules(content: str, content_type: str = HTML) -> list[Candidate]:
             seen_lines.add(line)
             candidates.append(
                 Candidate(
-                    rule_id=rule.id,
-                    kind=rule.kind,
-                    severity=rule.severity,
-                    line=line,
-                    snippet=snippet,
                     description=rule.description,
+                    kind=rule.kind,
+                    line=line,
                     recommendation=rule.recommendation,
+                    rule_id=rule.id,
+                    severity=rule.severity,
+                    snippet=snippet,
                 )
             )
     return candidates

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Button,
   Checkbox,
@@ -12,24 +11,26 @@ import {
   Title,
 } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
+import { useState } from 'react';
+
 import { API_URL } from '../api';
 
 interface ScanFormProps {
+  loading: boolean;
   onScan: (
     url: string,
     respectRobots: boolean,
     maxPages: number,
-    maxDepth: number | '',
+    maxDepth: '' | number,
     model: string,
   ) => void;
-  loading: boolean;
 }
 
-export function ScanForm({ onScan, loading }: ScanFormProps) {
+export function ScanForm({ loading, onScan }: ScanFormProps) {
   const [url, setUrl] = useState('');
   const [respectRobots, setRespectRobots] = useState(false);
   const [maxPages, setMaxPages] = useState<number>(50);
-  const [maxDepth, setMaxDepth] = useState<number | ''>('');
+  const [maxDepth, setMaxDepth] = useState<'' | number>('');
   const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -57,7 +58,7 @@ export function ScanForm({ onScan, loading }: ScanFormProps) {
       <Paper className="scan-form-card" p="xl" radius="md">
         <Stack gap="md">
           <div>
-            <Title order={3} mb={4}>
+            <Title mb={4} order={3}>
               Scan a Website
             </Title>
             <Text c="dimmed" size="sm">
@@ -85,26 +86,26 @@ export function ScanForm({ onScan, loading }: ScanFormProps) {
                   {loading ? 'Scanning...' : 'Scan'}
                 </Button>
               </Group>
-              <Group gap="sm" grow align="flex-start">
+              <Group align="flex-start" gap="sm" grow>
                 <NumberInput
                   disabled={loading}
                   label="Max pages"
-                  min={1}
                   max={200}
-                  value={maxPages}
+                  min={1}
                   onChange={(v) => setMaxPages(typeof v === 'number' ? v : 50)}
                   size="sm"
+                  value={maxPages}
                 />
                 <Stack gap={4}>
                   <NumberInput
                     disabled={loading}
                     label="Max depth"
-                    min={1}
                     max={20}
-                    placeholder="Unlimited"
-                    value={maxDepth}
+                    min={1}
                     onChange={(v) => setMaxDepth(v === '' ? '' : typeof v === 'number' ? v : '')}
+                    placeholder="Unlimited"
                     size="sm"
+                    value={maxDepth}
                   />
                   <Text c="dimmed" size="xs">
                     Leave empty for unlimited
@@ -115,6 +116,7 @@ export function ScanForm({ onScan, loading }: ScanFormProps) {
                 data={models}
                 disabled={loading || modelsLoading || models.length === 0}
                 label="Model"
+                onChange={(v) => setSelectedModel(v ?? '')}
                 placeholder={
                   modelsLoading
                     ? 'Loading models…'
@@ -122,9 +124,8 @@ export function ScanForm({ onScan, loading }: ScanFormProps) {
                       ? 'No models available'
                       : 'Select a model'
                 }
-                value={selectedModel}
-                onChange={(v) => setSelectedModel(v ?? '')}
                 size="sm"
+                value={selectedModel}
               />
               <Checkbox
                 checked={respectRobots}

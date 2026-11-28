@@ -33,11 +33,11 @@ def fetch_robots_txt(base_url: str, headers: dict | None = None) -> dict:
     except requests.RequestException as e:
         logger.info("robots.txt not found or unreachable at %s: %s", url, e)
         return {
+            "crawl_delay": None,
             "found": False,
             "raw": None,
             "rules": [],
             "sitemaps": [],
-            "crawl_delay": None,
         }
 
     rules: list[dict] = []
@@ -53,9 +53,9 @@ def fetch_robots_txt(base_url: str, headers: dict | None = None) -> dict:
         for agent in current_agents:
             rules.append(
                 {
-                    "user_agent": agent,
-                    "disallowed": list(current_disallowed),
                     "allowed": list(current_allowed),
+                    "disallowed": list(current_disallowed),
+                    "user_agent": agent,
                 }
             )
 
@@ -110,11 +110,11 @@ def fetch_robots_txt(base_url: str, headers: dict | None = None) -> dict:
         _flush()
 
     return {
+        "crawl_delay": crawl_delay,
         "found": True,
         "raw": raw,
         "rules": rules,
         "sitemaps": sitemaps,
-        "crawl_delay": crawl_delay,
     }
 
 

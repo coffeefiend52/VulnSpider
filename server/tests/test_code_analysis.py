@@ -47,11 +47,11 @@ class TestScanErrorSurfacing:
         payload = {
             "results": [
                 {
-                    "type": "secret",
-                    "lines": 1,
                     "content": "x",
+                    "lines": 1,
+                    "type": "secret",
                     "vulnerabilities": [
-                        {"severity": "high", "description": "d", "recommendation": "r"}
+                        {"description": "d", "recommendation": "r", "severity": "high"}
                     ],
                 }
             ]

@@ -1,4 +1,5 @@
 import { Badge } from '@mantine/core';
+
 import type { SeverityLevel } from '../types';
 
 interface SeverityBadgeProps {
@@ -8,9 +9,9 @@ interface SeverityBadgeProps {
 const COLOR_MAP: Record<SeverityLevel, string> = {
   critical: 'red',
   high: 'orange',
-  medium: 'yellow',
-  low: 'teal',
   info: 'gray',
+  low: 'teal',
+  medium: 'yellow',
 };
 
 export function SeverityBadge({ severity }: SeverityBadgeProps) {

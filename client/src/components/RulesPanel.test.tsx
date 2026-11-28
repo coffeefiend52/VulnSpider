@@ -1,19 +1,21 @@
 import { MantineProvider } from '@mantine/core';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+
 import type { PrefilterCandidate } from '../types';
+
 import { RulesPanel } from './RulesPanel';
 
 function candidate(overrides: Partial<PrefilterCandidate>): PrefilterCandidate {
   return {
-    source: 'page',
-    rule_id: 'dom-innerhtml',
-    kind: 'dom-sink',
-    severity: 'high',
-    line: 1,
-    snippet: 'el.innerHTML = x;',
     description: 'sink',
+    kind: 'dom-sink',
+    line: 1,
     recommendation: 'fix it',
+    rule_id: 'dom-innerhtml',
+    severity: 'high',
+    snippet: 'el.innerHTML = x;',
+    source: 'page',
     ...overrides,
   };
 }
@@ -33,7 +35,9 @@ describe('RulesPanel', () => {
   });
 
   it('shows each hit with its rule, location, and snippet', () => {
-    renderPanel([candidate({ rule_id: 'js-eval', source: '/app.js', line: 12, snippet: 'eval(x);' })]);
+    renderPanel([
+      candidate({ line: 12, rule_id: 'js-eval', snippet: 'eval(x);', source: '/app.js' }),
+    ]);
 
     expect(screen.getByText('js-eval')).toBeTruthy();
     expect(screen.getByText('Rule hit')).toBeTruthy();
@@ -48,9 +52,7 @@ describe('RulesPanel', () => {
       candidate({ rule_id: 'medium-one', severity: 'medium' }),
     ]);
 
-    const ids = screen
-      .getAllByText(/-one$/)
-      .map((el) => el.textContent);
+    const ids = screen.getAllByText(/-one$/).map((el) => el.textContent);
     expect(ids).toEqual(['critical-one', 'medium-one', 'low-one']);
   });
 });

@@ -1,4 +1,5 @@
 import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
+
 import type { RobotsTxtResult } from '../types';
 
 interface RobotsTxtPanelProps {
@@ -11,7 +12,7 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
   const wildcardDisallowed = wildcardRule?.disallowed ?? [];
 
   return (
-    <Accordion variant="filled" radius="sm">
+    <Accordion radius="sm" variant="filled">
       <Accordion.Item value="robots">
         <Accordion.Control>
           <Group gap="xs">
@@ -43,7 +44,7 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
                   </Text>
                   <Stack gap={2}>
                     {wildcardDisallowed.map((path, i) => (
-                      <Code key={i} block={false}>
+                      <Code block={false} key={i}>
                         {path}
                       </Code>
                     ))}
@@ -57,7 +58,7 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
                   </Text>
                   <Stack gap={2}>
                     {robotsTxt.sitemaps.map((s, i) => (
-                      <Code key={i} block={false}>
+                      <Code block={false} key={i}>
                         {s}
                       </Code>
                     ))}

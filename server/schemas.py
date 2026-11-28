@@ -40,7 +40,7 @@ _FINDING_TYPE = validate.OneOf(
 _LINES_TYPE_MAPPING = {
     "oneOf": [
         {"type": "integer"},
-        {"type": "array", "items": {"type": "integer"}},
+        {"items": {"type": "integer"}, "type": "array"},
     ]
 }
 
@@ -51,8 +51,8 @@ _LINES_TYPE_MAPPING = {
 # _jsonschema_type_mapping bypasses marshmallow-jsonschema's usual allow_none
 # handling.
 _OPEN_OBJECT_TYPE_MAPPING = {
-    "type": ["object", "null"],
     "additionalProperties": True,
+    "type": ["object", "null"],
 }
 
 
@@ -66,7 +66,7 @@ class CodeFinding(Schema):
     type = fields.Str(required=True, validate=_FINDING_TYPE)
     content = fields.Str(required=True)
     lines = fields.Raw(
-        required=True, metadata={"_jsonschema_type_mapping": _LINES_TYPE_MAPPING}
+        metadata={"_jsonschema_type_mapping": _LINES_TYPE_MAPPING}, required=True
     )
     vulnerabilities = fields.List(fields.Nested(Vulnerability), required=True)
 
@@ -84,7 +84,7 @@ class Link(Schema):
 class HeaderFinding(Schema):
     header = fields.Str(required=True)
     present = fields.Bool(required=True)
-    value = fields.Str(required=True, allow_none=True)
+    value = fields.Str(allow_none=True, required=True)
     severity = fields.Str(required=True, validate=_SEVERITY)
     description = fields.Str(required=True)
     recommendation = fields.Str(required=True)
@@ -136,10 +136,10 @@ class RobotsTxtRule(Schema):
 
 class RobotsTxtResult(Schema):
     found = fields.Bool(required=True)
-    raw = fields.Str(required=True, allow_none=True)
+    raw = fields.Str(allow_none=True, required=True)
     rules = fields.List(fields.Nested(RobotsTxtRule), required=True)
     sitemaps = fields.List(fields.Str(), required=True)
-    crawl_delay = fields.Int(required=True, allow_none=True)
+    crawl_delay = fields.Int(allow_none=True, required=True)
 
 
 class SsePageEvent(Schema):
@@ -150,11 +150,11 @@ class SsePageEvent(Schema):
 class SseDoneEvent(Schema):
     type = fields.Str(required=True, validate=validate.OneOf(["done"]))
     certificate = fields.Raw(
-        required=True,
         allow_none=True,
         metadata={"_jsonschema_type_mapping": _OPEN_OBJECT_TYPE_MAPPING},
+        required=True,
     )
-    robots_txt = fields.Nested(RobotsTxtResult, required=True, allow_none=True)
+    robots_txt = fields.Nested(RobotsTxtResult, allow_none=True, required=True)
 
 
 class SseErrorEvent(Schema):
@@ -177,9 +177,9 @@ class Target(Schema):
 class Scan(Schema):
     id = fields.Int(required=True)
     started_at = fields.Str(required=True)
-    finished_at = fields.Str(required=True, allow_none=True)
+    finished_at = fields.Str(allow_none=True, required=True)
     options = fields.Dict(
-        keys=fields.Str(), values=fields.Raw(allow_none=True), required=True
+        keys=fields.Str(), required=True, values=fields.Raw(allow_none=True)
     )
     status = fields.Str(
         required=True, validate=validate.OneOf(["running", "complete", "failed"])
@@ -214,7 +214,7 @@ class ChecklistResponse(Schema):
 
 # Keyed by the SSE event's "type" field, for dispatch in app.py.
 SSE_EVENT_SCHEMAS = {
-    "page": SsePageEvent,
     "done": SseDoneEvent,
     "error": SseErrorEvent,
+    "page": SsePageEvent,
 }

@@ -1,15 +1,22 @@
 // @ts-check
 import js from '@eslint/js';
 import globals from 'globals';
+import perfectionist from 'eslint-plugin-perfectionist';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules'] },
+  // types.generated.ts is generated output; sorting it would break `check:types`
+  { ignores: ['dist', 'node_modules', 'src/types.generated.ts'] },
   {
-    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    extends: [
+      js.configs.recommended,
+      ...tseslint.configs.recommended,
+      // Alphabetical order for imports, object keys, JSX props, etc.
+      perfectionist.configs['recommended-alphabetical'],
+    ],
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2020,
@@ -24,6 +31,9 @@ export default tseslint.config(
       react: { version: 'detect' },
     },
     rules: {
+      // Reordering whole declarations or class members can change behaviour
+      'perfectionist/sort-classes': 'off',
+      'perfectionist/sort-modules': 'off',
       ...reactHooks.configs.recommended.rules,
       // React 17+ JSX transform — no need to import React in scope
       'react/react-in-jsx-scope': 'off',

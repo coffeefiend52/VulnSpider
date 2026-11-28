@@ -19,7 +19,7 @@ DB_PATH = os.environ.get("SCAN_DB_PATH", "scans.sqlite3")
 
 CHECKLIST_STATUSES = ("open", "confirmed", "false_positive", "fixed")
 
-_SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+_SEVERITY_RANK = {"critical": 4, "high": 3, "info": 0, "low": 1, "medium": 2}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS target (
@@ -95,7 +95,7 @@ def _fingerprint(
 
 
 def _max_severity(severities: list[str]) -> str:
-    return max(severities, key=lambda s: _SEVERITY_RANK.get(s, 0), default="info")
+    return max(severities, default="info", key=lambda s: _SEVERITY_RANK.get(s, 0))
 
 
 def _observations_from_page(base_url: str, page: dict) -> list[dict]:
@@ -115,17 +115,17 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
     ):
         observations.append(
             {
-                "fingerprint": _fingerprint(base_url, path, resource, kind, snippet),
-                "source": source,
-                "page_path": path,
-                "resource": resource,
-                "kind": kind,
-                "title": title,
-                "line": line,
-                "snippet": snippet,
-                "severity": severity,
                 "description": description,
+                "fingerprint": _fingerprint(base_url, path, resource, kind, snippet),
+                "kind": kind,
+                "line": line,
+                "page_path": path,
                 "recommendation": recommendation,
+                "resource": resource,
+                "severity": severity,
+                "snippet": snippet,
+                "source": source,
+                "title": title,
             }
         )
 
@@ -287,7 +287,7 @@ def list_scans(target_id: int, path: str | None = None) -> list[dict]:
 
 
 def list_checklist(
-    target_id: int, status: str | None = None, path: str | None = None
+    target_id: int, path: str | None = None, status: str | None = None
 ) -> list[dict]:
     query = (
         "SELECT fingerprint, kind, page_path, title, severity, status, notes, "
@@ -307,9 +307,9 @@ def list_checklist(
 def update_checklist_item(
     target_id: int,
     fingerprint: str,
-    status: str | None = None,
     notes: str | None = None,
     path: str | None = None,
+    status: str | None = None,
 ) -> bool:
     if status is not None and status not in CHECKLIST_STATUSES:
         raise ValueError(f"status must be one of {', '.join(CHECKLIST_STATUSES)}")

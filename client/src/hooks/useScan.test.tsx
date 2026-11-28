@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
 import { useScan } from './useScan';
 
 // Builds a fake fetch Response whose body streams the given raw SSE text
@@ -17,22 +18,22 @@ function sseResponse(sseText: string) {
     },
   };
   return {
-    ok: true,
     body: { getReader: () => reader },
     json: async () => ({}),
+    ok: true,
   } as unknown as Response;
 }
 
 const samplePage = {
-  path: '/',
-  html_content: '',
-  links: [],
-  response_headers: [],
   code_analysis: [],
   code_analysis_errors: [],
-  prefilter_candidates: [],
-  header_analysis: [],
   cookie_analysis: [],
+  header_analysis: [],
+  html_content: '',
+  links: [],
+  path: '/',
+  prefilter_candidates: [],
+  response_headers: [],
 };
 
 afterEach(() => {
@@ -41,12 +42,14 @@ afterEach(() => {
 
 describe('useScan', () => {
   it('calls the /crawl endpoint the server actually serves', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      sseResponse(
-        `data: ${JSON.stringify({ type: 'page', page: samplePage })}\n\n` +
-          `data: ${JSON.stringify({ type: 'done', certificate: null, robots_txt: null })}\n\n`,
-      ),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        sseResponse(
+          `data: ${JSON.stringify({ page: samplePage, type: 'page' })}\n\n` +
+            `data: ${JSON.stringify({ certificate: null, robots_txt: null, type: 'done' })}\n\n`,
+        ),
+      );
     vi.stubGlobal('fetch', fetchMock);
 
     const { result } = renderHook(() => useScan());
@@ -62,13 +65,15 @@ describe('useScan', () => {
   });
 
   it('streams page events into scanData as they arrive', async () => {
-    const certificate = { notAfter: 'Jan 1 00:00:00 2030 GMT', expired: false, issues: [] };
-    const fetchMock = vi.fn().mockResolvedValue(
-      sseResponse(
-        `data: ${JSON.stringify({ type: 'page', page: samplePage })}\n\n` +
-          `data: ${JSON.stringify({ type: 'done', certificate, robots_txt: null })}\n\n`,
-      ),
-    );
+    const certificate = { expired: false, issues: [], notAfter: 'Jan 1 00:00:00 2030 GMT' };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        sseResponse(
+          `data: ${JSON.stringify({ page: samplePage, type: 'page' })}\n\n` +
+            `data: ${JSON.stringify({ certificate, robots_txt: null, type: 'done' })}\n\n`,
+        ),
+      );
     vi.stubGlobal('fetch', fetchMock);
 
     const { result } = renderHook(() => useScan());

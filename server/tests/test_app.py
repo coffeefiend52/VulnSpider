@@ -17,15 +17,15 @@ def _sse_events(response):
 
 def _valid_page(path="/"):
     return {
-        "path": path,
-        "html_content": "",
-        "links": [],
-        "response_headers": [],
         "code_analysis": [],
         "code_analysis_errors": [],
-        "prefilter_candidates": [],
-        "header_analysis": [],
         "cookie_analysis": [],
+        "header_analysis": [],
+        "html_content": "",
+        "links": [],
+        "path": path,
+        "prefilter_candidates": [],
+        "response_headers": [],
     }
 
 
@@ -46,15 +46,15 @@ def client(monkeypatch):
 class TestCrawlEndpoint:
     def test_streams_page_and_done_events(self, client, monkeypatch):
         def fake_crawl_website_stream(url, base_url, **kwargs):
-            yield {"type": "page", "page": _valid_page()}
-            yield {"type": "done", "certificate": None, "robots_txt": None}
+            yield {"page": _valid_page(), "type": "page"}
+            yield {"certificate": None, "robots_txt": None, "type": "done"}
 
         monkeypatch.setattr(
             app_module, "crawl_website_stream", fake_crawl_website_stream
         )
 
         response = client.post(
-            "/crawl", json={"url": "https://example.com", "max_pages": 5}
+            "/crawl", json={"max_pages": 5, "url": "https://example.com"}
         )
 
         assert response.status_code == 200
@@ -66,7 +66,7 @@ class TestCrawlEndpoint:
 
     def test_generator_error_becomes_sse_error_event(self, client, monkeypatch):
         def fake_crawl_website_stream(url, base_url, **kwargs):
-            yield {"type": "page", "page": _valid_page()}
+            yield {"page": _valid_page(), "type": "page"}
             raise RuntimeError("boom")
 
         monkeypatch.setattr(
@@ -76,7 +76,7 @@ class TestCrawlEndpoint:
         response = client.post("/crawl", json={"url": "https://example.com"})
 
         events = _sse_events(response)
-        assert events[-1] == {"type": "error", "message": "boom"}
+        assert events[-1] == {"message": "boom", "type": "error"}
 
     def test_page_event_that_violates_the_schema_becomes_an_sse_error(
         self, client, monkeypatch
@@ -84,7 +84,7 @@ class TestCrawlEndpoint:
         def fake_crawl_website_stream(url, base_url, **kwargs):
             # Missing several required Site fields — simulates a page_data dict
             # that has drifted from schemas.Site.
-            yield {"type": "page", "page": {"path": "/"}}
+            yield {"page": {"path": "/"}, "type": "page"}
 
         monkeypatch.setattr(
             app_module, "crawl_website_stream", fake_crawl_website_stream
@@ -93,7 +93,7 @@ class TestCrawlEndpoint:
         response = client.post("/crawl", json={"url": "https://example.com"})
 
         events = _sse_events(response)
-        assert events == [{"type": "error", "message": events[0]["message"]}]
+        assert events == [{"message": events[0]["message"], "type": "error"}]
         assert "html_content" in events[0]["message"]
 
     def test_rejects_invalid_url(self, client):
@@ -128,18 +128,18 @@ class TestChecklistEndpoints:
             page = _valid_page()
             page["prefilter_candidates"] = [
                 {
-                    "source": "page",
-                    "rule_id": "dom-innerhtml",
-                    "kind": "dom-sink",
-                    "severity": "high",
-                    "line": 1,
-                    "snippet": "el.innerHTML = x;",
                     "description": "sink",
+                    "kind": "dom-sink",
+                    "line": 1,
                     "recommendation": "fix",
+                    "rule_id": "dom-innerhtml",
+                    "severity": "high",
+                    "snippet": "el.innerHTML = x;",
+                    "source": "page",
                 }
             ]
-            yield {"type": "page", "page": page}
-            yield {"type": "done", "certificate": None, "robots_txt": None}
+            yield {"page": page, "type": "page"}
+            yield {"certificate": None, "robots_txt": None, "type": "done"}
 
         monkeypatch.setattr(
             app_module, "crawl_website_stream", fake_crawl_website_stream
@@ -168,7 +168,7 @@ class TestChecklistEndpoints:
 
         response = client.patch(
             f"/targets/{target_id}/checklist/{fingerprint}",
-            json={"status": "confirmed", "notes": "payload fired"},
+            json={"notes": "payload fired", "status": "confirmed"},
         )
         assert response.status_code == 200
 

@@ -32,7 +32,7 @@ def _parse_cookie_header(raw: str) -> dict:
     if match:
         samesite = match.group(1).capitalize()
 
-    return {"name": name, "httponly": httponly, "secure": secure, "samesite": samesite}
+    return {"httponly": httponly, "name": name, "samesite": samesite, "secure": secure}
 
 
 def analyze_cookies(response_headers: dict) -> list[dict]:
@@ -74,7 +74,6 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
         if not parsed["httponly"]:
             issues.append(
                 {
-                    "severity": "medium",
                     "attribute": "HttpOnly",
                     "description": (
                         f"Cookie '{parsed['name']}' is missing the HttpOnly flag. "
@@ -84,13 +83,13 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
                     "recommendation": (
                         "Add the HttpOnly attribute to this Set-Cookie directive."
                     ),
+                    "severity": "medium",
                 }
             )
 
         if not parsed["secure"]:
             issues.append(
                 {
-                    "severity": "medium",
                     "attribute": "Secure",
                     "description": (
                         f"Cookie '{parsed['name']}' is missing the Secure flag. "
@@ -101,6 +100,7 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
                     "recommendation": (
                         "Add the Secure attribute to this Set-Cookie directive."
                     ),
+                    "severity": "medium",
                 }
             )
 
@@ -108,7 +108,6 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
         if samesite is None:
             issues.append(
                 {
-                    "severity": "low",
                     "attribute": "SameSite",
                     "description": (
                         f"Cookie '{parsed['name']}' has no SameSite attribute. "
@@ -121,12 +120,12 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
                         "required "
                         "(and pair it with Secure if so)."
                     ),
+                    "severity": "low",
                 }
             )
         elif samesite == "None" and not parsed["secure"]:
             issues.append(
                 {
-                    "severity": "medium",
                     "attribute": "SameSite=None requires Secure",
                     "description": (
                         f"Cookie '{parsed['name']}' uses SameSite=None but is missing "
@@ -137,15 +136,16 @@ def analyze_cookies(response_headers: dict) -> list[dict]:
                     "recommendation": (
                         "Add the Secure attribute when using SameSite=None."
                     ),
+                    "severity": "medium",
                 }
             )
 
         if issues:
             findings.append(
                 {
+                    "issues": issues,
                     "name": parsed["name"],
                     "raw": raw,
-                    "issues": issues,
                 }
             )
 

@@ -75,18 +75,18 @@ def get_ssl_certificate(hostname, port=443):
     except ssl.SSLCertVerificationError as e:
         logger.warning("SSL certificate verification failed for %s: %s", hostname, e)
         return {
-            "error": "certificate_verification_failed",
             "detail": str(e),
+            "error": "certificate_verification_failed",
             "issues": [str(e)],
         }
     except ssl.SSLError as e:
         logger.warning("SSL error for %s: %s", hostname, e)
-        return {"error": "ssl_error", "detail": str(e), "issues": [str(e)]}
+        return {"detail": str(e), "error": "ssl_error", "issues": [str(e)]}
     except TimeoutError:
         logger.warning("Timed out retrieving SSL certificate for %s", hostname)
         return {
-            "error": "timeout",
             "detail": f"Connection to {hostname}:{port} timed out",
+            "error": "timeout",
             "issues": [],
         }
     except ConnectionRefusedError:
@@ -94,12 +94,12 @@ def get_ssl_certificate(hostname, port=443):
             "Connection refused retrieving SSL certificate for %s:%s", hostname, port
         )
         return {
-            "error": "connection_refused",
             "detail": f"Connection to {hostname}:{port} was refused",
+            "error": "connection_refused",
             "issues": [],
         }
     except OSError as e:
         logger.warning(
             "Network error retrieving SSL certificate for %s: %s", hostname, e
         )
-        return {"error": "network_error", "detail": str(e), "issues": []}
+        return {"detail": str(e), "error": "network_error", "issues": []}

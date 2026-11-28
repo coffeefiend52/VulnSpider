@@ -20,9 +20,9 @@ _OLLAMA_TIMEOUT_SECONDS = int(os.environ.get("OLLAMA_TIMEOUT_SECONDS", "120"))
 
 def _new_ollama(model: str) -> OllamaLLM:
     return OllamaLLM(
-        model=model,
         base_url=OLLAMA_BASE_URL,
         client_kwargs={"timeout": _OLLAMA_TIMEOUT_SECONDS},
+        model=model,
     )
 
 
