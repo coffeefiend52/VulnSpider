@@ -187,3 +187,46 @@ class TestPromptInjectionResistance:
 class TestJsonMode:
     def test_client_requests_json_output(self):
         assert code_analysis._new_ollama("some-test-model").format == "json"
+
+
+class TestFindingsAreAnchoredToTheSource:
+    def test_line_numbers_come_from_the_source_not_the_model(self, monkeypatch):
+        class FakeLLM:
+            def invoke(self, prompt):
+                return json.dumps(
+                    {
+                        "results": [
+                            {
+                                "content": "eval(input)",
+                                "lines": 40,
+                                "type": "script:internal",
+                                "vulnerabilities": [_vuln()],
+                            }
+                        ]
+                    }
+                )
+
+        monkeypatch.setattr(code_analysis, "_get_ollama", lambda model: FakeLLM())
+
+        result = code_analysis.scan_code_for_vulnerabilities(
+            "const a = 1;\nconst input = location.hash;\neval(input);\n",
+            content_type="js",
+            model="fake",
+        )
+
+        (finding,) = result["results"]
+        assert finding["lines"] == 3
+        assert finding["content"] == "eval(input);"
+
+
+class TestModelSettings:
+    def test_context_window_fits_the_largest_input(self):
+        llm = code_analysis._new_ollama("some-test-model")
+        # Ollama's 2048-token default silently truncated big pages. Roughly
+        # 4 chars per token, plus room for the prompt and the reply.
+        assert llm.num_ctx >= code_analysis._MAX_INPUT_CHARS // 4 + 2048
+
+    def test_decoding_is_deterministic(self):
+        llm = code_analysis._new_ollama("some-test-model")
+        assert llm.temperature == 0
+        assert llm.seed is not None

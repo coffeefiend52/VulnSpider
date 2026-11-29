@@ -111,6 +111,7 @@ Environment variables (all optional, sensible defaults apply):
 | `OLLAMA_BASE_URL`      | `http://localhost:11434`                      | Where to reach Ollama                                |
 | `OLLAMA_MODEL`         | `qwen2.5-coder:7b`                            | Default model for code scanning                      |
 | `OLLAMA_TIMEOUT_SECONDS` | `120`                                       | Timeout for each model call                          |
+| `OLLAMA_NUM_CTX`       | `16384`                                       | Model context window in tokens; must fit a 32 KB page |
 | `CORS_ORIGINS`         | `http://localhost:3000,http://localhost:4000,http://localhost:5173` | Allowed frontend origins |
 | `ALLOWED_HOSTS`        | `localhost,127.0.0.1,[::1]`                   | Host header names the API answers to                 |
 | `GUNICORN_THREADS`     | `8`                                           | Threads per gunicorn worker (Docker image only)      |

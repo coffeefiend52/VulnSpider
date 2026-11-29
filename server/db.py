@@ -167,8 +167,30 @@ def _fingerprint(
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
 
 
-def _max_severity(severities: list[str]) -> str:
-    return max(severities, default="info", key=lambda s: _SEVERITY_RANK.get(s, 0))
+_ANCHOR_MAX_CHARS = 200
+
+
+def _llm_anchor(content: str) -> str:
+    """The text that identifies an LLM finding: its first non-blank line."""
+    for line in content.splitlines():
+        if line.strip():
+            return " ".join(line.split())[:_ANCHOR_MAX_CHARS]
+    return ""
+
+
+def _first_line(lines) -> int | None:
+    first = lines[0] if isinstance(lines, list) and lines else lines
+    return first if isinstance(first, int) and not isinstance(first, bool) else None
+
+
+def _group_llm_findings(page: dict) -> dict[tuple[str, str], list[dict]]:
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for finding in page.get("code_analysis", []):
+        if not finding.get("vulnerabilities"):
+            continue
+        key = (finding.get("source", "page"), _llm_anchor(finding["content"]))
+        groups.setdefault(key, []).append(finding)
+    return groups
 
 
 def _observations_from_page(base_url: str, page: dict) -> list[dict]:
@@ -185,11 +207,17 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
         severity,
         description,
         recommendation,
+        fingerprint_key=None,
     ):
+        # fingerprint_key is (kind, text) when the identity of the finding
+        # isn't simply its kind and snippet (see the LLM findings below).
+        key_kind, key_text = fingerprint_key or (kind, snippet)
         observations.append(
             {
                 "description": description,
-                "fingerprint": _fingerprint(base_url, path, resource, kind, snippet),
+                "fingerprint": _fingerprint(
+                    base_url, path, resource, key_kind, key_text
+                ),
                 "kind": kind,
                 "line": line,
                 "page_path": path,
@@ -215,22 +243,26 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
             c["recommendation"],
         )
 
-    for f in page.get("code_analysis", []):
-        vulns = f.get("vulnerabilities", [])
-        if not vulns:
-            continue
-        lines = f.get("lines")
-        line = lines[0] if isinstance(lines, list) and lines else lines
+    # LLM findings are identified by the first source line they point at,
+    # not by the model's wording or its "type" label, which both vary between
+    # runs. Their content is the real source wherever anchoring found it (see
+    # analysis/anchoring.py), so that line is stable across rescans. Findings
+    # that land on the same line in one scan become one checklist item.
+    for (resource, anchor), group in _group_llm_findings(page).items():
+        vulns = [v for f in group for v in f["vulnerabilities"]]
+        worst = max(vulns, key=lambda v: _SEVERITY_RANK.get(v["severity"], 0))
+        lead = group[0]
         add(
             "llm",
-            f.get("source", "page"),
-            f["type"],
-            f"{f['type']}: {vulns[0]['description'][:80]}",
-            line if isinstance(line, int) else None,
-            f["content"],
-            _max_severity([v["severity"] for v in vulns]),
+            resource,
+            lead["type"],
+            f"{lead['type']}: {worst['description'][:80]}",
+            _first_line(lead.get("lines")),
+            lead["content"],
+            worst["severity"],
             "; ".join(v["description"] for v in vulns),
             "; ".join(v["recommendation"] for v in vulns),
+            fingerprint_key=("llm", anchor),
         )
 
     for h in page.get("header_analysis", []):

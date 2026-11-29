@@ -301,3 +301,71 @@ def test_pre_accounts_database_is_migrated_and_claimed_by_first_account(tmp_path
     assert target["base_url"] == "https://old.example"
     assert target["scan_count"] == 1
     assert db.list_targets(second, path=path) == []
+
+
+def _llm_finding(content, description="XSS risk", kind="form", severity="medium"):
+    return {
+        "content": content,
+        "lines": 5,
+        "type": kind,
+        "vulnerabilities": [
+            {"description": description, "recommendation": "fix", "severity": severity}
+        ],
+    }
+
+
+def test_rescanned_llm_finding_keeps_its_checklist_item(isolated_db):
+    # Same issue, two runs: the model words it differently and even labels
+    # it differently, but it points at the same source line.
+    first = _llm_finding(
+        '<input type="password" name="pw">', description="Password autofill"
+    )
+    second = _llm_finding(
+        '<input type="password" name="pw">\n<button>Go</button>',
+        description="Autocomplete not disabled on a password field",
+        kind="script:in-element",
+    )
+    db.record_scan(USER, BASE, OPTIONS, [_page(llm=[first])], "complete")
+    target_id = db.list_targets(USER)[0]["id"]
+    (item,) = db.list_checklist(target_id)
+    db.update_checklist_item(target_id, item["fingerprint"], status="confirmed")
+
+    db.record_scan(USER, BASE, OPTIONS, [_page(llm=[second])], "complete")
+
+    (item,) = db.list_checklist(target_id)
+    assert item["status"] == "confirmed"
+    assert "Autocomplete" in item["title"]
+
+
+def test_llm_findings_on_one_line_merge_into_one_item(isolated_db):
+    line = "el.innerHTML = location.hash;"
+    db.record_scan(
+        USER,
+        BASE,
+        OPTIONS,
+        [
+            _page(
+                llm=[
+                    _llm_finding(line, description="DOM XSS", severity="high"),
+                    _llm_finding(line, description="Unsanitised hash", severity="low"),
+                ]
+            )
+        ],
+        "complete",
+    )
+
+    (item,) = db.list_checklist(db.list_targets(USER)[0]["id"])
+    assert item["severity"] == "high"
+    assert item["title"].endswith("DOM XSS")
+
+
+def test_llm_findings_on_different_lines_stay_separate(isolated_db):
+    db.record_scan(
+        USER,
+        BASE,
+        OPTIONS,
+        [_page(llm=[_llm_finding("eval(a);"), _llm_finding("eval(b);")])],
+        "complete",
+    )
+
+    assert len(db.list_checklist(db.list_targets(USER)[0]["id"])) == 2

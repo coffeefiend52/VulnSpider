@@ -7,6 +7,8 @@ import threading
 
 from langchain_ollama import OllamaLLM
 
+from analysis.anchoring import SourceIndex, anchor_finding
+
 logger = logging.getLogger(__name__)
 
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
@@ -18,6 +20,12 @@ _MAX_INPUT_CHARS = 32_768
 # ollama's own client defaults to no timeout at all, so a hung backend would
 # otherwise block the scanning thread indefinitely.
 _OLLAMA_TIMEOUT_SECONDS = int(os.environ.get("OLLAMA_TIMEOUT_SECONDS", "120"))
+
+# Context window, in tokens, requested from Ollama. It must hold the prompt
+# (~1k tokens), up to _MAX_INPUT_CHARS of content (~8-11k tokens; code
+# tokenizes densely) and the JSON reply. Lower it on a machine short of
+# memory, and lower _MAX_INPUT_CHARS to match, or pages get cut off again.
+_OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
 
 # Must match schemas._SEVERITY / schemas._FINDING_TYPE. Model output is checked
 # against these here so that one off-contract finding is dropped on its own,
@@ -45,6 +53,15 @@ def _new_ollama(model: str) -> OllamaLLM:
         # no longer depend on the model choosing to omit prose or code fences.
         format="json",
         model=model,
+        # Ollama's default context is 2048 tokens and it silently drops the
+        # rest of a longer prompt, so most of a large page (and possibly the
+        # instructions) never reached the model. See _OLLAMA_NUM_CTX.
+        num_ctx=_OLLAMA_NUM_CTX,
+        # Greedy decoding with a fixed seed: the same page gets the same
+        # findings on every scan, so the checklist doesn't churn between
+        # rescans and results are reproducible.
+        seed=0,
+        temperature=0,
     )
 
 
@@ -265,7 +282,13 @@ def scan_code_for_vulnerabilities(
 
         response = _get_ollama(model).invoke(_build_prompt(code, content_type))
         data = _parse_json_response(response)
-        return {"results": _normalize_results(data.get("results", []))}
+        index = SourceIndex(code)
+        return {
+            "results": [
+                anchor_finding(finding, index)
+                for finding in _normalize_results(data.get("results", []))
+            ]
+        }
 
     except Exception as e:
         logger.error("Ollama analysis failed: %s", e)
