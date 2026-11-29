@@ -6,31 +6,48 @@ is a passive evaluation tool: it reads the responses a normal visitor would
 receive and does not send attack payloads.
 
 It is built for running locally against systems you own or are authorized to
-test, such as CTF machines. The API has no authentication and binds to
-localhost in the provided Docker setup, so don't expose it to a network.
+test, such as CTF machines. The API requires signing in, but registration is
+open and it's served over plain HTTP, and the provided Docker setup binds it
+to localhost. Don't expose it to a network without putting it behind TLS.
 
 ## What it does
 
-- Crawls same-domain pages up to a configurable page limit and link depth,
-  optionally respecting `robots.txt`.
+- Crawls same-domain pages up to a configurable page limit and link depth.
+  Every request, redirects included, is pinned to a public IP address, so a
+  scanned site can't point the crawler at your machine or network.
+- Optionally respects `robots.txt` as RFC 9309 specifies: the group for this
+  crawler (else `*`), longest-match `Allow`/`Disallow` with `*` and `$`
+  wildcards, `Crawl-delay` (capped at 30s), and treating an unreachable
+  robots.txt (5xx or no answer) as disallowing the whole site.
 - Runs deterministic regex rules over each page's HTML and same-domain
   scripts to flag candidate issues (DOM sinks, dynamic code execution,
   embedded secrets, form and link hygiene). Rule hits are places to look,
   not verdicts.
 - Scans each page's HTML and same-domain scripts with an LLM (via
-  [Ollama](https://ollama.com)). Each model call has a timeout, and a failed
-  or malformed response is reported as an error rather than treated as clean.
-- Checks HTTP response headers and cookies against security best practices
-  (HSTS, X-Frame-Options, `Secure`/`HttpOnly`/`SameSite`, etc.).
+  [Ollama](https://ollama.com)), deterministically (temperature 0), and ties
+  each finding back to the real source lines it quotes. Each model call has
+  a timeout, and a failed or malformed response is reported as an error
+  rather than treated as clean. Content past 32 KB isn't sent to the model,
+  and the results say so.
+- Checks HTTP response headers and cookies against security best practices,
+  including the strength of the Content-Security-Policy itself
+  (`'unsafe-inline'`, `'unsafe-eval'`, any-host script sources, ...), and
+  flags pages served over plain HTTP.
 - Reports the site's TLS certificate and `robots.txt` rules.
 - Streams results to the frontend as pages are scanned, via Server-Sent
-  Events.
+  Events, including every page that was found but not scanned (failed to
+  load, not HTML, redirected off-site, blocked by robots.txt) and how many
+  links the page limit left unvisited.
 - Saves every scan to a local SQLite database, grouped under its target.
   Each distinct issue becomes one checklist item for that target, listing the
   pages it was seen on: a missing header is one site-wide item, and a bug in
   a shared script or a repeated template line is one item, not one per page.
   Re-scanning a target updates existing items and keeps the status and notes
   you've recorded.
+- Shows what the latest scan made of each item: **not found in latest
+  scan** (it revisited the item's pages and the issue was gone, so it's
+  probably fixed) or **not rechecked** (it didn't revisit them). Statuses
+  are never changed automatically.
 - Lets you set each checklist item to `open`, `confirmed`, `false_positive`,
   or `fixed`, add notes, and export the checklist as Markdown.
 
@@ -39,9 +56,12 @@ localhost in the provided Docker setup, so don't expose it to a network.
 ```
 server/                 Flask API (Python)
   app.py                  routes, SSE streaming, checklist endpoints
+  accounts.py, auth.py    accounts and sessions; Host allowlist
   crawler/                crawling, SSRF-safe URL fetching, robots.txt, TLS
-  analysis/               LLM scanning, pre-filter rules, header + cookie checks
+  analysis/               LLM scanning and anchoring, pre-filter rules,
+                          header + cookie checks
   db.py                   SQLite storage for targets, scans, and the checklist
+                          (migrates older databases in place on startup)
   schemas.py              Marshmallow schemas: the API's response contract
   export_schema.py        writes the contract to ../schema/api.schema.json
 client/                 React 19 + TypeScript + Vite + Mantine UI
@@ -167,6 +187,20 @@ belongs to another account.
 }
 ```
 
+`max_pages` is 1–200 and `max_depth` 1–20 (omit it for no limit). `model`
+must be installed in Ollama; an untagged name means `:latest`. Invalid input,
+including an unknown model, returns 400 with per-field messages, and an
+unreachable Ollama returns 502, before any crawling starts.
+
+The response is a stream of `data: <json>` events, each with a `type`:
+
+| `type`    | Sent                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `page`    | once per scanned page, with all of its findings                                          |
+| `skipped` | once per page found but not scanned, with a `reason` and `message`                       |
+| `done`    | last: the TLS certificate, robots.txt, and `pages_not_visited` (cut off by `max_pages`) |
+| `error`   | instead of `done`, if the scan itself failed                                             |
+
 ## Contract
 
 The JSON the API sends is described by Marshmallow schemas in
@@ -201,8 +235,12 @@ cd client && npm test       # vitest
 ## Linting & formatting
 
 ```bash
-cd server && make check    # ruff + black --check, then tests
+cd server && make check    # ruff, sorted-keys check, black --check, then tests
 cd client && npm run lint  # eslint
 cd client && npm run format
 cd client && npm run check:types
 ```
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the server's
+`make check` steps on Python 3.11 and the client's lint, format, type and
+test checks on every push to `master` and every pull request.
