@@ -107,6 +107,14 @@ CREATE TABLE IF NOT EXISTS observation (
     + _CHECKLIST_TABLE
     + """
 
+-- Every page a scan analysed, findings or not, so a later scan can tell
+-- "rechecked and gone" from "never revisited" (see list_checklist).
+CREATE TABLE IF NOT EXISTS scan_page (
+    scan_id INTEGER NOT NULL REFERENCES scan(id),
+    path TEXT NOT NULL,
+    PRIMARY KEY (scan_id, path)
+);
+
 CREATE INDEX IF NOT EXISTS scan_target_id ON scan(target_id);
 CREATE INDEX IF NOT EXISTS observation_scan_fingerprint
     ON observation(scan_id, fingerprint);
@@ -519,6 +527,11 @@ def record_scan(
                 ) > _SEVERITY_RANK.get(current["severity"], 0):
                     issues[obs["fingerprint"]] = obs
 
+        conn.executemany(
+            "INSERT OR IGNORE INTO scan_page (scan_id, path) VALUES (?, ?)",
+            [(scan_id, page["path"]) for page in pages],
+        )
+
         for obs in issues.values():
             conn.execute(
                 "INSERT INTO checklist_item (target_id, fingerprint, kind, scope, "
@@ -569,7 +582,14 @@ def list_checklist(
     """List a target's checklist: site-wide items, then scripts, then pages.
 
     Each item's "pages" are the pages it was seen on in the latest scan that
-    saw it (its last_seen_scan_id).
+    saw it (its last_seen_scan_id), and "in_latest_scan" says what the
+    target's most recent scan made of it:
+
+    * "found": that scan saw it.
+    * "missing": that scan revisited at least one of its pages and didn't see
+      it, so it has probably been fixed.
+    * "not_checked": that scan didn't revisit any of its pages (page limit,
+      failed fetches, a different start URL), so there's no evidence.
     """
     query = (
         "SELECT fingerprint, kind, scope, resource, title, severity, status, notes, "
@@ -592,10 +612,47 @@ def list_checklist(
             "WHERE c.target_id = ? ORDER BY o.page_path",
             (target_id,),
         ).fetchall()
+        latest_scan, latest_pages = _latest_scan_pages(conn, target_id)
     pages: dict[str, list[str]] = {}
     for row in sightings:
         pages.setdefault(row["fingerprint"], []).append(row["page_path"])
-    return [{**dict(r), "pages": pages.get(r["fingerprint"], [])} for r in rows]
+
+    def in_latest_scan(row) -> str:
+        if row["last_seen_scan_id"] == latest_scan:
+            return "found"
+        if latest_pages.intersection(pages.get(row["fingerprint"], [])):
+            return "missing"
+        return "not_checked"
+
+    return [
+        {
+            **dict(r),
+            "in_latest_scan": in_latest_scan(r),
+            "pages": pages.get(r["fingerprint"], []),
+        }
+        for r in rows
+    ]
+
+
+def _latest_scan_pages(
+    conn: sqlite3.Connection, target_id: int
+) -> tuple[int | None, set[str]]:
+    """The target's most recent scan id, and the pages it analysed.
+
+    Scans recorded before scan_page existed only have the pages that
+    produced findings; those are used as a stand-in.
+    """
+    row = conn.execute(
+        "SELECT MAX(id) AS id FROM scan WHERE target_id = ?", (target_id,)
+    ).fetchone()
+    if row["id"] is None:
+        return None, set()
+    paths = conn.execute(
+        "SELECT path FROM scan_page WHERE scan_id = :scan "
+        "UNION SELECT page_path FROM observation WHERE scan_id = :scan",
+        {"scan": row["id"]},
+    ).fetchall()
+    return row["id"], {p[0] for p in paths}
 
 
 _EXPORT_MAX_PAGES = 5
@@ -663,6 +720,11 @@ def export_checklist_markdown(target_id: int, path: str | None = None) -> str:
         lines.append(
             f"- [{box}] **{item['severity'].upper()}** {item['title']} "
             f"({describe_location(item)}; {item['kind']}) — {item['status']}"
+            + (
+                " (not found in latest scan)"
+                if item["in_latest_scan"] == "missing"
+                else ""
+            )
         )
         if item["notes"]:
             lines.append(f"  - Notes: {item['notes']}")

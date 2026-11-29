@@ -28,7 +28,36 @@ const STATUS_OPTIONS: { label: string; value: Status }[] = [
   { label: 'Fixed', value: 'fixed' },
 ];
 
-const FILTER_OPTIONS = [{ label: 'All statuses', value: '' }, ...STATUS_OPTIONS];
+// Not a status: filters on what the latest scan made of the item.
+const MISSING_FILTER = 'latest:missing';
+
+const FILTER_OPTIONS = [
+  { label: 'All statuses', value: '' },
+  ...STATUS_OPTIONS,
+  { label: 'Not found in latest scan', value: MISSING_FILTER },
+];
+
+function LatestScanBadge({ item }: { item: ChecklistItem }) {
+  if (item.in_latest_scan === 'missing') {
+    return (
+      <Tooltip label="The latest scan revisited where this was seen and didn't find it, so it may be fixed.">
+        <Badge color="teal" size="xs" variant="light">
+          Not found in latest scan
+        </Badge>
+      </Tooltip>
+    );
+  }
+  if (item.in_latest_scan === 'not_checked') {
+    return (
+      <Tooltip label="The latest scan didn't revisit any page this was seen on, so it wasn't rechecked.">
+        <Badge color="gray" size="xs" variant="light">
+          Not rechecked
+        </Badge>
+      </Tooltip>
+    );
+  }
+  return null;
+}
 
 function ItemLocation({ item }: { item: ChecklistItem }) {
   const text = (
@@ -109,7 +138,11 @@ export function ChecklistPage() {
     void saveItem(item.fingerprint, { notes: item.notes });
   };
 
-  const visibleItems = statusFilter ? items.filter((i) => i.status === statusFilter) : items;
+  const visibleItems = !statusFilter
+    ? items
+    : statusFilter === MISSING_FILTER
+      ? items.filter((i) => i.in_latest_scan === 'missing')
+      : items.filter((i) => i.status === statusFilter);
 
   if (targets.length === 0 && !error) {
     return (
@@ -221,6 +254,7 @@ export function ChecklistPage() {
                       <Text fw={600} size="sm" style={{ wordBreak: 'break-word' }}>
                         {item.title}
                       </Text>
+                      <LatestScanBadge item={item} />
                     </Group>
                     <ItemLocation item={item} />
                     <Textarea

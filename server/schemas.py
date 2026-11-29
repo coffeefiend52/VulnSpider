@@ -227,6 +227,10 @@ class ChecklistItem(Schema):
     resource = fields.Str(required=True)
     # Pages the item was seen on in the latest scan that saw it.
     pages = fields.List(fields.Str(), required=True)
+    # What the target's most recent scan made of it; see db.list_checklist.
+    in_latest_scan = fields.Str(
+        required=True, validate=validate.OneOf(["found", "missing", "not_checked"])
+    )
     title = fields.Str(required=True)
     severity = fields.Str(required=True, validate=_SEVERITY)
     status = fields.Str(

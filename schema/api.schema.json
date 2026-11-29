@@ -9,6 +9,14 @@
         "first_seen_scan_id": {
           "type": "integer"
         },
+        "in_latest_scan": {
+          "type": "string",
+          "enum": [
+            "found",
+            "missing",
+            "not_checked"
+          ]
+        },
         "kind": {
           "type": "string"
         },
@@ -62,6 +70,7 @@
       "required": [
         "fingerprint",
         "first_seen_scan_id",
+        "in_latest_scan",
         "kind",
         "last_seen_scan_id",
         "notes",

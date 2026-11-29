@@ -23,6 +23,7 @@ const scan = {
 const item: ChecklistItem = {
   fingerprint: 'abc123',
   first_seen_scan_id: 1,
+  in_latest_scan: 'found',
   kind: 'dom-sink',
   last_seen_scan_id: 1,
   notes: '',
@@ -64,6 +65,28 @@ describe('ChecklistPage', () => {
 
     expect(await screen.findByText('dom-innerhtml')).toBeTruthy();
     expect(screen.getByText(/\/ · dom-sink/)).toBeTruthy();
+  });
+
+  it('flags items the latest scan no longer found or did not recheck', async () => {
+    const items = [
+      item,
+      { ...item, fingerprint: 'gone', in_latest_scan: 'missing', title: 'fixed-one' },
+      { ...item, fingerprint: 'unseen', in_latest_scan: 'not_checked', title: 'skipped-one' },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/targets')) return jsonResponse({ targets: [target] });
+        if (url.endsWith('/scans')) return jsonResponse({ scans: [scan] });
+        return jsonResponse({ items });
+      }),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText('fixed-one')).toBeTruthy();
+    expect(screen.getAllByText('Not found in latest scan')).toHaveLength(1);
+    expect(screen.getAllByText('Not rechecked')).toHaveLength(1);
   });
 
   it('shows an empty state when there are no targets', async () => {

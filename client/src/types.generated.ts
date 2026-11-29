@@ -7,6 +7,7 @@ export interface ChecklistResponse {
 export interface ChecklistItem {
   fingerprint: string;
   first_seen_scan_id: number;
+  in_latest_scan: 'found' | 'missing' | 'not_checked';
   kind: string;
   last_seen_scan_id: number;
   notes: string;
