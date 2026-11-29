@@ -13,6 +13,7 @@ export type {
   RobotsTxtRule,
   Scan,
   ScansResponse,
+  SessionResponse,
   Site,
   SseDoneEvent,
   SseErrorEvent,

@@ -48,5 +48,9 @@ except Exception as e:
     sys.exit(1)
 EOF
 
-# Start the Flask application via Gunicorn
-exec gunicorn --bind 0.0.0.0:5000 --workers 2 app:app
+# Start the Flask application via Gunicorn.
+# Threaded workers: a /crawl SSE stream runs for minutes, and gunicorn's
+# default sync workers would both kill it at the 30s --timeout and block every
+# other request while two crawls are running. With gthread the worker's
+# heartbeat is independent of request length, so --timeout no longer caps a crawl.
+exec gunicorn --bind 0.0.0.0:5000 --worker-class gthread --workers 2     --threads "${GUNICORN_THREADS:-8}" app:app

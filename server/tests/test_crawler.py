@@ -1,16 +1,28 @@
+import threading
 from types import SimpleNamespace
 
+import pytest
+import requests
 from bs4 import BeautifulSoup
 
 from crawler import crawler as crawler_module
 
 
-def _fake_response(text, headers=None):
+def _fake_response(text, headers=None, url="https://example.com/"):
     return SimpleNamespace(
         headers=headers or {},
         raise_for_status=lambda: None,
         raw=SimpleNamespace(headers=SimpleNamespace(getlist=lambda name: [])),
         text=text,
+        url=url,
+    )
+
+
+def _no_llm(monkeypatch):
+    monkeypatch.setattr(
+        crawler_module,
+        "scan_code_for_vulnerabilities",
+        lambda code, content_type="html", model=None: {"results": []},
     )
 
 
@@ -28,7 +40,7 @@ class TestProcessPageErrorSurfacing:
             },
         )
 
-        page_data, _soup = crawler_module.process_page("https://example.com/")
+        page_data, _links = crawler_module.process_page("https://example.com/")
 
         assert page_data["code_analysis_errors"] == [
             {"message": "boom", "source": "page"}
@@ -39,13 +51,9 @@ class TestProcessPageErrorSurfacing:
         monkeypatch.setattr(
             crawler_module, "safe_get", lambda *a, **k: _fake_response("<html></html>")
         )
-        monkeypatch.setattr(
-            crawler_module,
-            "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {"results": []},
-        )
+        _no_llm(monkeypatch)
 
-        page_data, _soup = crawler_module.process_page("https://example.com/")
+        page_data, _links = crawler_module.process_page("https://example.com/")
 
         assert page_data["code_analysis_errors"] == []
 
@@ -77,11 +85,7 @@ class TestFetchLinkedScriptsErrorSurfacing:
         monkeypatch.setattr(
             crawler_module, "safe_get", lambda *a, **k: _fake_response("var x = 1;")
         )
-        monkeypatch.setattr(
-            crawler_module,
-            "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {"results": []},
-        )
+        _no_llm(monkeypatch)
 
         findings, errors, _candidates = crawler_module.fetch_linked_scripts(
             soup, "https://example.com/"
@@ -89,3 +93,194 @@ class TestFetchLinkedScriptsErrorSurfacing:
 
         assert findings == []
         assert errors == []
+
+
+class TestExtractLinks:
+    def _links(self, html, page_url="https://example.com/dir/page.html"):
+        return crawler_module.extract_links(
+            BeautifulSoup(html, "html.parser"), page_url
+        )
+
+    def test_relative_links_resolve_against_the_page_not_the_site_root(self):
+        assert self._links('<a href="next.html">n</a>') == [
+            "https://example.com/dir/next.html"
+        ]
+
+    def test_base_href_overrides_the_page_url(self):
+        html = '<base href="/other/"><a href="next.html">n</a>'
+        assert self._links(html) == ["https://example.com/other/next.html"]
+
+    def test_fragments_are_dropped_and_deduplicated(self):
+        html = '<a href="/a#one">1</a><a href="/a#two">2</a><a href="#top">t</a>'
+        assert self._links(html) == ["https://example.com/a"]
+
+    def test_off_site_and_non_page_links_are_excluded(self):
+        html = (
+            '<a href="https://other.example/x">x</a>'
+            '<a href="mailto:a@example.com">m</a>'
+            '<img src="/logo.png"><iframe src="/framed"></iframe>'
+        )
+        assert self._links(html) == ["https://example.com/framed"]
+
+    def test_host_comparison_ignores_case(self):
+        assert self._links('<a href="https://EXAMPLE.com/x">x</a>') == [
+            "https://EXAMPLE.com/x"
+        ]
+
+
+class TestProcessPageScope:
+    def test_non_html_response_is_skipped(self, monkeypatch):
+        _no_llm(monkeypatch)
+        monkeypatch.setattr(
+            crawler_module,
+            "safe_get",
+            lambda *a, **k: _fake_response("PNG", {"Content-Type": "image/png"}),
+        )
+        with pytest.raises(crawler_module.SkippedPage):
+            crawler_module.process_page("https://example.com/logo.png")
+
+    def test_off_site_redirect_is_skipped(self, monkeypatch):
+        _no_llm(monkeypatch)
+        monkeypatch.setattr(
+            crawler_module,
+            "safe_get",
+            lambda *a, **k: _fake_response("<html></html>", url="https://other.ex/"),
+        )
+        with pytest.raises(crawler_module.SkippedPage):
+            crawler_module.process_page("https://example.com/")
+
+    def test_path_comes_from_the_final_url_after_redirects(self, monkeypatch):
+        _no_llm(monkeypatch)
+        monkeypatch.setattr(
+            crawler_module,
+            "safe_get",
+            lambda *a, **k: _fake_response(
+                "<html></html>",
+                {"Content-Type": "text/html; charset=utf-8"},
+                url="https://example.com/landing",
+            ),
+        )
+        page_data, _links = crawler_module.process_page("https://example.com/")
+        assert page_data["path"] == "/landing"
+
+
+class TestScriptScanCache:
+    def test_a_script_shared_by_pages_is_fetched_and_scanned_once(self, monkeypatch):
+        calls = []
+
+        def fake_get(url, **kwargs):
+            calls.append(url)
+            return _fake_response("eval(x)")
+
+        monkeypatch.setattr(crawler_module, "safe_get", fake_get)
+        monkeypatch.setattr(
+            crawler_module,
+            "scan_code_for_vulnerabilities",
+            lambda code, content_type="html", model=None: {
+                "results": [
+                    {
+                        "content": "eval(x)",
+                        "lines": 1,
+                        "type": "script:internal",
+                        "vulnerabilities": [],
+                    }
+                ]
+            },
+        )
+        cache = crawler_module.ScriptScanCache()
+        soup = BeautifulSoup('<script src="/app.js"></script>', "html.parser")
+
+        first = crawler_module.fetch_linked_scripts(
+            soup, "https://example.com/a", script_cache=cache
+        )
+        second = crawler_module.fetch_linked_scripts(
+            soup, "https://example.com/b", script_cache=cache
+        )
+
+        assert calls == ["https://example.com/app.js"]
+        assert first == second
+        # Findings are copied per page, so tagging one can't leak into the other.
+        assert first[0][0] is not second[0][0]
+
+    def test_concurrent_requests_share_one_scan(self):
+        cache = crawler_module.ScriptScanCache()
+        started = threading.Event()
+        release = threading.Event()
+        calls = []
+        results = []
+
+        def compute():
+            calls.append(1)
+            started.set()
+            release.wait(5)
+            return "result"
+
+        def fetch():
+            results.append(cache.get("u", compute))
+
+        first = threading.Thread(target=fetch)
+        first.start()
+        started.wait(5)
+        second = threading.Thread(target=fetch)
+        second.start()
+        release.set()
+        first.join(5)
+        second.join(5)
+
+        assert calls == [1]
+        assert results == ["result", "result"]
+
+
+class TestCrawlWebsiteStream:
+    def _run(self, monkeypatch, site, **kwargs):
+        """Crawl a fake *site*, a mapping of url -> the urls that page links to."""
+        fetched = []
+
+        def fake_process_page(url, headers=None, model=None, script_cache=None):
+            fetched.append(url)
+            if url not in site:
+                raise requests.ConnectionError("down")
+            return {"path": url}, site[url]
+
+        monkeypatch.setattr(crawler_module, "process_page", fake_process_page)
+        monkeypatch.setattr(
+            crawler_module,
+            "fetch_robots_txt",
+            lambda base_url, headers=None: {"found": False, "rules": []},
+        )
+        events = list(
+            crawler_module.crawl_website_stream(
+                "https://example.com", "https://example.com", **kwargs
+            )
+        )
+        return fetched, events
+
+    def test_start_url_without_slash_is_not_crawled_twice(self, monkeypatch):
+        site = {"https://example.com/": ["https://example.com/"]}
+        fetched, events = self._run(monkeypatch, site)
+        assert fetched == ["https://example.com/"]
+        assert [e["type"] for e in events] == ["page", "done"]
+
+    def test_max_pages_counts_successful_pages_only(self, monkeypatch):
+        site = {
+            "https://example.com/": [
+                "https://example.com/broken",
+                "https://example.com/a",
+                "https://example.com/b",
+            ],
+            "https://example.com/a": [],
+            "https://example.com/b": [],
+        }
+        _fetched, events = self._run(monkeypatch, site, max_pages=3)
+        pages = [e["page"]["path"] for e in events if e["type"] == "page"]
+        assert len(pages) == 3
+        assert "https://example.com/broken" not in pages
+
+    def test_max_depth_stops_following_links(self, monkeypatch):
+        site = {
+            "https://example.com/": ["https://example.com/a"],
+            "https://example.com/a": ["https://example.com/b"],
+            "https://example.com/b": [],
+        }
+        fetched, _events = self._run(monkeypatch, site, max_depth=1)
+        assert sorted(fetched) == ["https://example.com/", "https://example.com/a"]

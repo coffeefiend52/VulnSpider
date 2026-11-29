@@ -5,6 +5,11 @@ Every finding from every scan is stored as an observation (rule hits and LLM
 findings side by side). The checklist is keyed per target by a fingerprint, so
 re-scanning the same target updates existing items and keeps any status or
 notes you've already recorded.
+
+Targets belong to an account (see accounts.py), so each user has their own
+targets, scans and checklist. Databases from before accounts existed are
+migrated in place; their targets have no owner until the first account is
+created, which then claims them.
 """
 
 from __future__ import annotations
@@ -13,6 +18,8 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 DB_PATH = os.environ.get("SCAN_DB_PATH", "scans.sqlite3")
@@ -21,12 +28,34 @@ CHECKLIST_STATUSES = ("open", "confirmed", "false_positive", "fixed")
 
 _SEVERITY_RANK = {"critical": 4, "high": 3, "info": 0, "low": 1, "medium": 2}
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS target (
+_TARGET_TABLE = """
+CREATE TABLE IF NOT EXISTS {name} (
     id INTEGER PRIMARY KEY,
-    base_url TEXT NOT NULL UNIQUE,
+    user_id INTEGER REFERENCES account(id),
+    base_url TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, base_url)
+);
+"""
+
+_SCHEMA = (
+    """
+CREATE TABLE IF NOT EXISTS account (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS session (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+"""
+    + _TARGET_TABLE.format(name="target")
+    + """
 
 CREATE TABLE IF NOT EXISTS scan (
     id INTEGER PRIMARY KEY,
@@ -66,24 +95,68 @@ CREATE TABLE IF NOT EXISTS checklist_item (
     last_seen_scan_id INTEGER NOT NULL REFERENCES scan(id),
     PRIMARY KEY (target_id, fingerprint)
 );
+
+CREATE INDEX IF NOT EXISTS scan_target_id ON scan(target_id);
+CREATE INDEX IF NOT EXISTS observation_scan_id ON observation(scan_id);
+CREATE INDEX IF NOT EXISTS target_user_id ON target(user_id);
+CREATE INDEX IF NOT EXISTS session_user_id ON session(user_id);
 """
+)
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _connect(path: str | None = None) -> sqlite3.Connection:
-    conn = sqlite3.connect(path or DB_PATH)
+@contextmanager
+def _connect(path: str | None = None) -> Iterator[sqlite3.Connection]:
+    """Open a connection, commit (or roll back) on exit, and always close it.
+
+    sqlite3's own context manager only handles the transaction, not closing.
+    """
+    conn = sqlite3.connect(path or DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def _migrate_target_ownership(conn: sqlite3.Connection) -> None:
+    """Add target.user_id to a database created before accounts existed.
+
+    SQLite can't change a UNIQUE constraint in place (base_url was unique on
+    its own; now it's unique per user), so the table is rebuilt. Foreign keys
+    are switched off for the rebuild so dropping the old table doesn't trip
+    the scan/checklist references, which follow the rename to the new table.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(target)")}
+    if not columns or "user_id" in columns:
+        return
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(
+            "BEGIN;"
+            + _TARGET_TABLE.format(name="target_new")
+            + "INSERT INTO target_new (id, user_id, base_url, created_at) "
+            "SELECT id, NULL, base_url, created_at FROM target;"
+            "DROP TABLE target;"
+            "ALTER TABLE target_new RENAME TO target;"
+            "COMMIT;"
+        )
+        problems = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if problems:
+            raise RuntimeError(f"target migration broke foreign keys: {problems}")
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
 
 
 def init_db(path: str | None = None) -> None:
     with _connect(path) as conn:
+        _migrate_target_ownership(conn)
         conn.executescript(_SCHEMA)
-    conn.close()
 
 
 def _fingerprint(
@@ -191,32 +264,55 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
     return observations
 
 
-def _get_or_create_target(conn: sqlite3.Connection, base_url: str) -> int:
+def _get_or_create_target(conn: sqlite3.Connection, user_id: int, base_url: str) -> int:
     row = conn.execute(
-        "SELECT id FROM target WHERE base_url = ?", (base_url,)
+        "SELECT id FROM target WHERE user_id = ? AND base_url = ?",
+        (user_id, base_url),
     ).fetchone()
     if row:
         return row["id"]
     cur = conn.execute(
-        "INSERT INTO target (base_url, created_at) VALUES (?, ?)", (base_url, _now())
+        "INSERT INTO target (user_id, base_url, created_at) VALUES (?, ?, ?)",
+        (user_id, base_url, _now()),
     )
     return cur.lastrowid
 
 
+def target_belongs_to(target_id: int, user_id: int, path: str | None = None) -> bool:
+    with _connect(path) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM target WHERE id = ? AND user_id = ?", (target_id, user_id)
+        ).fetchone()
+    return row is not None
+
+
 def record_scan(
+    user_id: int,
     base_url: str,
     options: dict,
     pages: list[dict],
     status: str,
     path: str | None = None,
+    started_at: str | None = None,
 ) -> int:
-    """Store one scan and its observations, and update the target's checklist."""
+    """Store one scan and its observations, and update the target's checklist.
+
+    *started_at* is when the crawl began; it defaults to now, i.e. the same as
+    finished_at, for callers that don't track it.
+    """
+    finished_at = _now()
     with _connect(path) as conn:
-        target_id = _get_or_create_target(conn, base_url)
+        target_id = _get_or_create_target(conn, user_id, base_url)
         cur = conn.execute(
             "INSERT INTO scan (target_id, started_at, finished_at, options, status) "
             "VALUES (?, ?, ?, ?, ?)",
-            (target_id, _now(), _now(), json.dumps(options), status),
+            (
+                target_id,
+                started_at or finished_at,
+                finished_at,
+                json.dumps(options),
+                status,
+            ),
         )
         scan_id = cur.lastrowid
 
@@ -260,18 +356,17 @@ def record_scan(
                         scan_id,
                     ),
                 )
-    conn.close()
     return scan_id
 
 
-def list_targets(path: str | None = None) -> list[dict]:
+def list_targets(user_id: int, path: str | None = None) -> list[dict]:
     with _connect(path) as conn:
         rows = conn.execute(
             "SELECT t.id, t.base_url, t.created_at, COUNT(s.id) AS scan_count "
             "FROM target t LEFT JOIN scan s ON s.target_id = t.id "
-            "GROUP BY t.id ORDER BY t.created_at DESC"
+            "WHERE t.user_id = ? GROUP BY t.id ORDER BY t.created_at DESC",
+            (user_id,),
         ).fetchall()
-    conn.close()
     return [dict(r) for r in rows]
 
 
@@ -282,7 +377,6 @@ def list_scans(target_id: int, path: str | None = None) -> list[dict]:
             "WHERE target_id = ? ORDER BY id DESC",
             (target_id,),
         ).fetchall()
-    conn.close()
     return [{**dict(r), "options": json.loads(r["options"])} for r in rows]
 
 
@@ -300,7 +394,6 @@ def list_checklist(
     query += " ORDER BY page_path, kind, title"
     with _connect(path) as conn:
         rows = conn.execute(query, params).fetchall()
-    conn.close()
     return [dict(r) for r in rows]
 
 
@@ -333,7 +426,6 @@ def update_checklist_item(
             params,
         )
         updated = cur.rowcount > 0
-    conn.close()
     return updated
 
 
@@ -342,7 +434,6 @@ def export_checklist_markdown(target_id: int, path: str | None = None) -> str:
         target = conn.execute(
             "SELECT base_url FROM target WHERE id = ?", (target_id,)
         ).fetchone()
-    conn.close()
     if target is None:
         raise KeyError(target_id)
 

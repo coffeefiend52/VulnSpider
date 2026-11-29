@@ -16,6 +16,9 @@ client/build/
 client/dist/
 client/dist-ssr/
 
+# Local scan database (server/ when run outside Docker)
+server/*.sqlite3
+
 # Environment variables
 .env
 .env.local

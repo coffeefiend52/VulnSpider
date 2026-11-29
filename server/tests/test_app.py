@@ -40,7 +40,13 @@ def client(monkeypatch):
         ],
     )
     app_module.app.config["TESTING"] = True
-    return app_module.app.test_client()
+    test_client = app_module.app.test_client()
+    # Registering signs the test client in (it keeps the session cookie).
+    response = test_client.post(
+        "/auth/register", json={"password": "password123", "username": "tester"}
+    )
+    assert response.status_code == 201
+    return test_client
 
 
 class TestCrawlEndpoint:
@@ -209,3 +215,43 @@ class TestChecklistEndpoints:
 
     def test_markdown_export_for_unknown_target_is_404(self, client):
         assert client.get("/targets/999/checklist.md").status_code == 404
+
+
+class TestCrawlRequestValidation:
+    @pytest.mark.parametrize(
+        "overrides,field",
+        [
+            ({"max_pages": 0}, "max_pages"),
+            ({"max_pages": 201}, "max_pages"),
+            ({"max_depth": 0}, "max_depth"),
+            ({"max_depth": 21}, "max_depth"),
+            ({"model": "   "}, "model"),
+            ({"headers": {"X-Test": 1}}, "headers"),
+        ],
+    )
+    def test_out_of_range_values_are_rejected(self, client, overrides, field):
+        response = client.post(
+            "/crawl", json={"url": "https://example.com", **overrides}
+        )
+
+        assert response.status_code == 400
+        assert field in response.get_json()["error"]
+
+    def test_non_json_body_is_a_400_not_a_415(self, client):
+        response = client.post("/crawl", content_type="text/plain", data="url=x")
+
+        assert response.status_code == 400
+
+
+class TestChecklistPatchValidation:
+    def test_non_string_notes_are_rejected(self, client, monkeypatch):
+        TestChecklistEndpoints()._seed_scan(monkeypatch)
+        client.post("/crawl", json={"url": "https://ctf.example"}).get_data()
+        target_id = client.get("/targets").get_json()["targets"][0]["id"]
+
+        response = client.patch(
+            f"/targets/{target_id}/checklist/abc", json={"notes": {"a": 1}}
+        )
+
+        assert response.status_code == 400
+        assert "notes" in response.get_json()["error"]

@@ -1,8 +1,10 @@
 import base64
 import logging
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -21,49 +23,120 @@ _DEFAULT_HEADERS = {
     "User-Agent": "ai-web-crawler-security/1.0 (security scanner)",
 }
 
-_LINK_ATTRS = ["href", "routerlink", "routerLink", "ng-href", "data-href", "data-url"]
+_LINK_ATTRS = ("href", "routerlink", "routerLink", "ng-href", "data-href", "data-url")
 _ROUTER_TO_TAGS = {"router-link", "link", "navlink"}
+# Tags whose src is another page worth crawling (img/script/etc. src are not).
+_FRAME_TAGS = {"frame", "iframe"}
+_CRAWLABLE_URL_TYPES = {"absolute", "protocol-relative", "relative", "root-relative"}
+_HTML_CONTENT_TYPES = ("application/xhtml+xml", "text/html")
 
 
-def fetch_linked_scripts(soup, page_url, headers=None, model=OLLAMA_MODEL):
+class SkippedPage(Exception):
+    """The URL fetched fine but isn't an in-scope HTML page."""
+
+
+def _iter_link_values(soup, extra_attrs_for=None):
+    """Yield every distinct link-like attribute value in *soup*.
+
+    'to' is only read on router-link/link/navlink tags, to avoid false positives.
+    *extra_attrs_for* maps tag names to further attributes to read on them.
+    """
+    seen = set()
+    for tag in soup.find_all(True):
+        if tag.name == "base":  # sets the resolution base; not a link itself
+            continue
+        attrs = list(_LINK_ATTRS)
+        if tag.name in _ROUTER_TO_TAGS:
+            attrs.append("to")
+        attrs.extend((extra_attrs_for or {}).get(tag.name, ()))
+        for attr in attrs:
+            value = tag.get(attr)
+            if isinstance(value, str) and value and value not in seen:
+                seen.add(value)
+                yield value
+
+
+def _normalize_url(url: str) -> str:
+    """Drop the #fragment and give an empty path a "/", so that
+    https://x.com, https://x.com/ and https://x.com/#top are one page."""
+    url, _ = urldefrag(url)
+    parsed = urlparse(url)
+    return parsed._replace(path=parsed.path or "/").geturl()
+
+
+def _same_host(a: str, b: str) -> bool:
+    return urlparse(a).netloc.lower() == urlparse(b).netloc.lower()
+
+
+class ScriptScanCache:
+    """Scan each linked script URL at most once per crawl.
+
+    Most sites share one bundle across every page, and without this each page
+    re-downloaded it and re-ran the (slow) LLM scan on identical content.
+    Thread-safe: a page that asks for a script another worker is already
+    scanning waits for that result instead of starting a second scan.
+    """
+
+    def __init__(self):
+        self._futures: dict[str, Future] = {}
+        self._lock = threading.Lock()
+
+    def get(self, url, compute):
+        with self._lock:
+            future = self._futures.get(url)
+            owner = future is None
+            if owner:
+                future = self._futures[url] = Future()
+        if owner:
+            try:
+                future.set_result(compute())
+            except BaseException as e:
+                future.set_exception(e)
+        return future.result()
+
+
+def _scan_script(url, headers, model):
+    response = safe_get(url, headers=headers, timeout=10)
+    response.raise_for_status()
+    scan = scan_code_for_vulnerabilities(response.text, content_type="js", model=model)
+    return scan, run_rules(response.text, JS)
+
+
+def fetch_linked_scripts(
+    soup, page_url, headers=None, model=OLLAMA_MODEL, script_cache=None
+):
     """Fetch and scan same-domain JS files referenced by <script src>.
 
     Returns (findings, errors, candidates). *errors* holds one entry per script
     whose LLM scan failed, so callers can surface it instead of treating the
     script as clean. *candidates* are pre-filter hits tagged with the script path.
     """
-    parsed_page = urlparse(page_url)
+    cache = script_cache or ScriptScanCache()
     results = []
     errors = []
     candidates = []
 
     for tag in soup.find_all("script", src=True):
-        src = tag["src"]
-        full_url = urljoin(page_url, src)
-        parsed_src = urlparse(full_url)
+        full_url = _normalize_url(urljoin(page_url, tag["src"]))
 
         # Only fetch same-domain scripts, to avoid SSRF against other hosts
-        if parsed_src.netloc != parsed_page.netloc:
+        if not _same_host(full_url, page_url):
             continue
+        source = urlparse(full_url).path
 
         try:
-            js_response = safe_get(full_url, headers=headers, timeout=10)
-            js_response.raise_for_status()
-            scan = scan_code_for_vulnerabilities(
-                js_response.text, content_type="js", model=model
-            )
-            if "error" in scan:
-                errors.append({"message": scan["error"], "source": parsed_src.path})
-            findings = scan.get("results", [])
-            for finding in findings:
-                finding["source"] = parsed_src.path
-            results.extend(findings)
-            candidates.extend(
-                _candidate_dict(c, parsed_src.path)
-                for c in run_rules(js_response.text, JS)
+            scan, rule_hits = cache.get(
+                full_url, lambda u=full_url: _scan_script(u, headers, model)
             )
         except requests.RequestException as e:
             logger.warning("Failed to fetch linked script %s: %s", full_url, e)
+            continue
+
+        if "error" in scan:
+            errors.append({"message": scan["error"], "source": source})
+        # Copy: cached findings are shared across pages and must not be mutated.
+        results.extend({**f, "source": source} for f in scan.get("results", []))
+        candidates.extend(_candidate_dict(c, source) for c in rule_hits)
 
     return results, errors, candidates
 
@@ -72,92 +145,86 @@ def _candidate_dict(candidate, source):
     return {"source": source, **asdict(candidate)}
 
 
-def process_page(url, headers=None, model=OLLAMA_MODEL):
+def _is_html(response) -> bool:
+    content_type = response.headers.get("Content-Type", "")
+    # A missing Content-Type is treated as HTML rather than silently skipped.
+    return not content_type or content_type.split(";")[0].strip().lower() in (
+        _HTML_CONTENT_TYPES
+    )
+
+
+def process_page(url, headers=None, model=OLLAMA_MODEL, script_cache=None):
+    """Fetch and analyse one page.
+
+    Returns (page_data, links): *links* are the same-host URLs found on the
+    page, resolved against the page's final URL, for the crawler to follow.
+    Raises SkippedPage if the response isn't HTML or redirected off-site.
+    """
     response = safe_get(url, headers=headers, timeout=10)
     response.raise_for_status()
-    parsed_url = urlparse(url)
-    raw_html = response.text
+    final_url = response.url or url
+    if not _same_host(final_url, url):
+        raise SkippedPage(f"redirected off-site to {final_url}")
+    if not _is_html(response):
+        raise SkippedPage(f"not HTML ({response.headers.get('Content-Type')})")
 
+    raw_html = response.text
     # Parse once; reuse soup for link collection and script fetching
     soup = BeautifulSoup(raw_html, "html.parser")
 
     html_scan = scan_code_for_vulnerabilities(raw_html, model=model)
-    html_findings = html_scan.get("results", [])
     script_findings, code_analysis_errors, script_candidates = fetch_linked_scripts(
-        soup, url, headers=headers, model=model
+        soup, final_url, headers=headers, model=model, script_cache=script_cache
     )
-
     if "error" in html_scan:
         code_analysis_errors.insert(
             0, {"message": html_scan["error"], "source": "page"}
         )
 
-    prefilter_candidates = [
-        _candidate_dict(c, "page") for c in run_rules(raw_html, HTML)
-    ]
-
     page_data = {
-        "code_analysis": html_findings + script_findings,
+        "code_analysis": html_scan.get("results", []) + script_findings,
         "code_analysis_errors": code_analysis_errors,
         "cookie_analysis": analyze_cookies_from_response(response),
         "header_analysis": analyze_headers(dict(response.headers)),
         "html_content": base64.b64encode(raw_html.encode("utf-8")).decode("utf-8"),
-        "links": [],
-        "path": parsed_url.path or "/",
-        "prefilter_candidates": prefilter_candidates + script_candidates,
+        "links": [
+            {
+                "link": value,
+                "type": (
+                    "absolute" if categorize_url(value) == "absolute" else "relative"
+                ),
+            }
+            for value in _iter_link_values(soup)
+        ],
+        "path": urlparse(final_url).path or "/",
+        "prefilter_candidates": [
+            _candidate_dict(c, "page") for c in run_rules(raw_html, HTML)
+        ]
+        + script_candidates,
         "response_headers": [f"{k}: {v}" for k, v in response.headers.items()],
     }
 
-    # Collect hrefs from standard and framework-specific link attributes
-    # 'to' is scoped to router-link/link/navlink tags to avoid false positives
-    seen_links = set()
-    for tag in soup.find_all(True):
-        attrs_to_check = list(_LINK_ATTRS)
-        if tag.name in _ROUTER_TO_TAGS:
-            attrs_to_check.append("to")
-        for attr in attrs_to_check:
-            value = tag.get(attr)
-            if value and value not in seen_links:
-                seen_links.add(value)
-                url_type = categorize_url(value)
-                simplified_type = "absolute" if url_type == "absolute" else "relative"
-                page_data["links"].append(
-                    {
-                        "link": value,
-                        "type": simplified_type,
-                    }
-                )
-
-    return page_data, soup
+    return page_data, extract_links(soup, final_url)
 
 
-def extract_links(soup, base_url):
+def extract_links(soup, page_url):
+    """Return same-host, fragment-free absolute URLs linked from *soup*.
+
+    Relative links are resolved against *page_url* (the page they appear on),
+    or against a <base href> if the page declares one.
+    """
+    base_tag = soup.find("base", href=True)
+    resolve_against = urljoin(page_url, base_tag["href"]) if base_tag else page_url
+
     links = []
-    parsed_base = urlparse(base_url)
     seen = set()
-
-    link_attrs = _LINK_ATTRS + ["src"]
-    for tag in soup.find_all(True):
-        attrs_to_check = list(link_attrs)
-        if tag.name in _ROUTER_TO_TAGS:
-            attrs_to_check.append("to")
-        for attr in attrs_to_check:
-            href = tag.get(attr)
-            if not href or href in seen:
-                continue
-            seen.add(href)
-            url_type = categorize_url(href)
-
-            if url_type in ["absolute", "root-relative", "relative"]:
-                try:
-                    full_url = urljoin(base_url, href)
-                    parsed_url = urlparse(full_url)
-
-                    if parsed_url.netloc == parsed_base.netloc:
-                        links.append(full_url)
-                except Exception as e:
-                    logger.warning("Error processing link %s: %s", href, e)
-
+    for href in _iter_link_values(soup, {tag: ("src",) for tag in _FRAME_TAGS}):
+        if categorize_url(href) not in _CRAWLABLE_URL_TYPES:
+            continue
+        full_url = _normalize_url(urljoin(resolve_against, href.strip()))
+        if _same_host(full_url, page_url) and full_url not in seen:
+            seen.add(full_url)
+            links.append(full_url)
     return links
 
 
@@ -177,12 +244,18 @@ def crawl_website_stream(
     Yields:
         {"type": "page", "page": <page_data>}   — once per completed page
         {"type": "done", "certificate": ..., "robots_txt": ...}  — final event
+
+    Pages are fetched by a worker pool fed continuously from the frontier, so
+    one slow page doesn't hold up the rest. Closing the generator (e.g. the
+    client disconnected) cancels any pages not yet started.
     """
     parsed_base_url = urlparse(base_url)
-    crawled_urls = set()
+    start_url = _normalize_url(start_url)
     queued_urls = {start_url}
-    # Frontier stores (url, depth) tuples — depth 0 is the start URL
-    frontier = [(start_url, 0)]
+    # Frontier holds (url, depth) tuples — depth 0 is the start URL
+    frontier = deque([(start_url, 0)])
+    pages_done = 0
+    script_cache = ScriptScanCache()
 
     # Merge caller-supplied headers with the default User-Agent
     merged_headers = {**_DEFAULT_HEADERS, **(headers or {})}
@@ -190,7 +263,9 @@ def crawl_website_stream(
     # Retrieve SSL certificate if HTTPS
     certificate = None
     if parsed_base_url.scheme == "https":
-        certificate = get_ssl_certificate(parsed_base_url.hostname)
+        certificate = get_ssl_certificate(
+            parsed_base_url.hostname, port=parsed_base_url.port or 443
+        )
 
     # Fetch and parse robots.txt at crawl start
     robots_txt = fetch_robots_txt(base_url, headers=merged_headers)
@@ -204,37 +279,47 @@ def crawl_website_stream(
             return False
         return True
 
-    while frontier and len(crawled_urls) < max_pages:
-        remaining = max_pages - len(crawled_urls)
-        to_process = frontier[:remaining]
-        frontier = frontier[remaining:]
-        batch = [(url, depth) for url, depth in to_process if _is_allowed(url)]
+    executor = ThreadPoolExecutor(max_workers=max_workers)
+    in_flight: dict[Future, tuple[str, int]] = {}
+    try:
+        while True:
+            # Top up the pool. Failed or skipped pages don't count towards
+            # max_pages, matching the old behaviour.
+            while (
+                frontier
+                and len(in_flight) < max_workers
+                and pages_done + len(in_flight) < max_pages
+            ):
+                url, depth = frontier.popleft()
+                if _is_allowed(url):
+                    future = executor.submit(
+                        process_page, url, merged_headers, model, script_cache
+                    )
+                    in_flight[future] = (url, depth)
+            if not in_flight:
+                break
 
-        if not batch:
-            continue
-
-        with ThreadPoolExecutor(max_workers=min(max_workers, len(batch))) as executor:
-            future_to_url_depth = {
-                executor.submit(process_page, url, merged_headers, model): (url, depth)
-                for url, depth in batch
-            }
-            for future in as_completed(future_to_url_depth):
-                url, depth = future_to_url_depth[future]
+            done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+            for future in done:
+                url, depth = in_flight.pop(future)
                 try:
-                    page_data, soup = future.result()
-                    crawled_urls.add(url)
-                    yield {"page": page_data, "type": "page"}
-
-                    if max_depth is None or depth < max_depth:
-                        for new_url in extract_links(soup, base_url):
-                            if (
-                                new_url not in crawled_urls
-                                and new_url not in queued_urls
-                            ):
-                                queued_urls.add(new_url)
-                                frontier.append((new_url, depth + 1))
-
+                    page_data, links = future.result()
                 except requests.RequestException as e:
                     logger.warning("Failed to fetch %s: %s", url, e)
+                    continue
+                except SkippedPage as e:
+                    logger.info("Skipping %s: %s", url, e)
+                    continue
+
+                pages_done += 1
+                yield {"page": page_data, "type": "page"}
+
+                if max_depth is None or depth < max_depth:
+                    for new_url in links:
+                        if new_url not in queued_urls:
+                            queued_urls.add(new_url)
+                            frontier.append((new_url, depth + 1))
+    finally:
+        executor.shutdown(cancel_futures=True, wait=False)
 
     yield {"certificate": certificate, "robots_txt": robots_txt, "type": "done"}

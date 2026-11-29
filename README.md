@@ -72,6 +72,28 @@ Ports are bound to `127.0.0.1`, so they aren't reachable from other machines.
 The scan database is stored in the `scan_data` volume, so it survives
 rebuilds.
 
+## Accounts
+
+Open the client and choose **Create an account**. Anyone who can reach the
+client can register; each account's targets, scans and checklists are private
+to it. Passwords are hashed with scrypt, and signing in sets an HttpOnly,
+`SameSite=Strict` session cookie (valid 30 days, ended server-side on sign
+out), so page scripts never see it.
+
+If you're upgrading a database from before accounts existed, its existing
+targets and scans are given to the first account you create.
+
+For scripts, sign in with `POST /auth/login` and send the returned
+`scanner_session` cookie, or pass its value as `Authorization: Bearer <value>`.
+
+The cookie only works when the client and API share a hostname (only the port
+may differ). Use `localhost` for both, not `localhost` for one and `127.0.0.1`
+for the other.
+
+The server also rejects requests whose `Host` header isn't in
+`ALLOWED_HOSTS`, which blocks DNS-rebinding attacks from pages you visit. If
+you serve the API under another name, add it there.
+
 ## Local development
 
 ### Backend
@@ -89,7 +111,9 @@ Environment variables (all optional, sensible defaults apply):
 | `OLLAMA_BASE_URL`      | `http://localhost:11434`                      | Where to reach Ollama                                |
 | `OLLAMA_MODEL`         | `qwen2.5-coder:7b`                            | Default model for code scanning                      |
 | `OLLAMA_TIMEOUT_SECONDS` | `120`                                       | Timeout for each model call                          |
-| `CORS_ORIGINS`         | `http://localhost:5173,http://localhost:4000` | Allowed frontend origins                             |
+| `CORS_ORIGINS`         | `http://localhost:3000,http://localhost:4000,http://localhost:5173` | Allowed frontend origins |
+| `ALLOWED_HOSTS`        | `localhost,127.0.0.1,[::1]`                   | Host header names the API answers to                 |
+| `GUNICORN_THREADS`     | `8`                                           | Threads per gunicorn worker (Docker image only)      |
 | `SCAN_DB_PATH`         | `scans.sqlite3`                               | Path to the SQLite database for scans and checklists |
 
 ### Frontend
@@ -110,6 +134,10 @@ VITE_API_URL=http://localhost:5000
 
 | Endpoint                                         | Method | Description                                                    |
 | ------------------------------------------------ | ------ | -------------------------------------------------------------- |
+| `/auth/register`                                 | POST   | `{"username", "password"}` → creates an account, signs in      |
+| `/auth/login`                                    | POST   | `{"username", "password"}` → sets the session cookie           |
+| `/auth/logout`                                   | POST   | Clears the session cookie                                      |
+| `/auth/session`                                  | GET    | `{"username"}` if signed in, 401 if not                        |
 | `/crawl`                                         | POST   | Runs a scan and streams results as Server-Sent Events          |
 | `/models`                                        | GET    | Lists available Ollama models                                  |
 | `/targets`                                       | GET    | Lists targets, with a count of scans for each                  |
@@ -117,7 +145,11 @@ VITE_API_URL=http://localhost:5000
 | `/targets/<id>/checklist`                        | GET    | Lists checklist items; optional `?status=` filter              |
 | `/targets/<id>/checklist/<fingerprint>`          | PATCH  | Updates an item's `status` and/or `notes`                      |
 | `/targets/<id>/checklist.md`                     | GET    | Exports the checklist as Markdown                              |
-| `/health`                                        | GET    | Health check                                                   |
+| `/health`                                        | GET    | Health check (no auth needed)                                  |
+
+Every endpoint except `/health`, `/auth/register` and `/auth/login` returns
+401 without a valid session. `/targets/<id>/...` returns 404 for a target that
+belongs to another account.
 
 `POST /crawl` body:
 

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 import type { ChecklistItem, Scan, Target } from '../types';
 
-import { API_URL } from '../api';
+import { API_URL, apiFetch } from '../api';
 import { SeverityBadge } from './SeverityBadge';
 
 type Status = ChecklistItem['status'];
@@ -19,7 +19,7 @@ const STATUS_OPTIONS: { label: string; value: Status }[] = [
 const FILTER_OPTIONS = [{ label: 'All statuses', value: '' }, ...STATUS_OPTIONS];
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`);
+  const response = await apiFetch(path);
   if (!response.ok) throw new Error(`Request failed: ${response.status}`);
   return response.json() as Promise<T>;
 }
@@ -58,7 +58,7 @@ export function ChecklistPage() {
     fingerprint: string,
     body: Partial<Pick<ChecklistItem, 'notes' | 'status'>>,
   ) => {
-    const response = await fetch(`${API_URL}/targets/${targetId}/checklist/${fingerprint}`, {
+    const response = await apiFetch(`/targets/${targetId}/checklist/${fingerprint}`, {
       body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json' },
       method: 'PATCH',

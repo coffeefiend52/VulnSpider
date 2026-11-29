@@ -5,52 +5,59 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 
-def _is_ssrf_safe(hostname: str) -> bool:
-    """Return False if the hostname resolves to a non-public address."""
+def _is_ssrf_safe(hostname: str | None) -> bool:
+    """Return False if the hostname resolves to any non-public address."""
+    if not hostname:
+        return False
     try:
         addresses = {r[4][0] for r in socket.getaddrinfo(hostname, None)}
-    except socket.gaierror:
+    except (socket.gaierror, UnicodeError):
         return False
     for addr in addresses:
         try:
-            ip = ipaddress.ip_address(addr)
-            if (
-                ip.is_private
-                or ip.is_loopback
-                or ip.is_link_local
-                or ip.is_reserved
-                or ip.is_multicast
-            ):
-                return False
+            # Strip any IPv6 zone id ("fe80::1%eth0") before parsing.
+            ip = ipaddress.ip_address(addr.split("%", 1)[0])
         except ValueError:
+            return False
+        # is_global rejects everything the old private/loopback/link-local/
+        # reserved/multicast checks did, plus shared address space such as
+        # 100.64.0.0/10 (carrier-grade NAT, some cloud internals).
+        if ip.is_multicast or not ip.is_global:
             return False
     return bool(addresses)
 
 
+def _check_url(url: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise requests.exceptions.InvalidURL(
+            f"Request to disallowed scheme blocked: {parsed.scheme}"
+        )
+    if not _is_ssrf_safe(parsed.hostname):
+        raise requests.exceptions.ConnectionError(
+            f"Request to disallowed address blocked: {url}"
+        )
+
+
 def safe_get(url, headers=None, max_redirects=10, timeout=10):
     """
-    Drop-in replacement for requests.get() that validates every redirect hop
-    against SSRF rules before following it.
+    Drop-in replacement for requests.get() that validates every hop, the
+    first request included, against SSRF rules before sending it.
+
+    Checking the first hop too (not just redirects) means a hostname that
+    resolved to a public address when the crawl was submitted, but has since
+    been re-pointed at an internal one (DNS rebinding), is refused. A small
+    window remains between this check and requests' own resolution; closing
+    it fully means connecting to the vetted IP directly.
     """
     for _ in range(max_redirects + 1):
+        _check_url(url)
         response = requests.get(
             url, allow_redirects=False, headers=headers, timeout=timeout
         )
-        if response.is_redirect:
-            location = response.headers.get("Location", "")
-            next_url = urljoin(url, location)
-            parsed = urlparse(next_url)
-            if parsed.scheme not in ("http", "https"):
-                raise requests.exceptions.InvalidURL(
-                    f"Redirect to disallowed scheme blocked: {parsed.scheme}"
-                )
-            if not _is_ssrf_safe(parsed.hostname):
-                raise requests.exceptions.ConnectionError(
-                    f"Redirect to disallowed address blocked: {next_url}"
-                )
-            url = next_url
-        else:
+        if not response.is_redirect:
             return response
+        url = urljoin(url, response.headers.get("Location", ""))
     raise requests.TooManyRedirects(f"Exceeded {max_redirects} redirects for {url}")
 
 

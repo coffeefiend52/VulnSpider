@@ -1,6 +1,168 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
+    "ChecklistItem": {
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "first_seen_scan_id": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "last_seen_scan_id": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "page_path": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "confirmed",
+            "false_positive",
+            "fixed"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "fingerprint",
+        "first_seen_scan_id",
+        "kind",
+        "last_seen_scan_id",
+        "notes",
+        "page_path",
+        "severity",
+        "status",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "ChecklistResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChecklistItem"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "ModelsResponse": {
+      "properties": {
+        "default": {
+          "type": "string"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "default",
+        "models"
+      ],
+      "additionalProperties": false
+    },
+    "Scan": {
+      "properties": {
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "complete",
+            "failed"
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "finished_at",
+        "id",
+        "options",
+        "started_at",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ScansResponse": {
+      "properties": {
+        "scans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Scan"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "scans"
+      ],
+      "additionalProperties": false
+    },
+    "SessionResponse": {
+      "properties": {
+        "username": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "username"
+      ],
+      "additionalProperties": false
+    },
     "CodeFinding": {
       "properties": {
         "content": {
@@ -12,10 +174,10 @@
               "type": "integer"
             },
             {
-              "type": "array",
               "items": {
                 "type": "integer"
-              }
+              },
+              "type": "array"
             }
           ]
         },
@@ -319,25 +481,6 @@
       ],
       "additionalProperties": false
     },
-    "SsePageEvent": {
-      "properties": {
-        "page": {
-          "$ref": "#/definitions/Site"
-        },
-        "type": {
-          "type": "string",
-          "enum": [
-            "page"
-          ]
-        }
-      },
-      "type": "object",
-      "required": [
-        "page",
-        "type"
-      ],
-      "additionalProperties": false
-    },
     "RobotsTxtResult": {
       "properties": {
         "crawl_delay": {
@@ -407,11 +550,11 @@
     "SseDoneEvent": {
       "properties": {
         "certificate": {
+          "additionalProperties": true,
           "type": [
             "object",
             "null"
-          ],
-          "additionalProperties": true
+          ]
         },
         "robots_txt": {
           "anyOf": [
@@ -457,22 +600,22 @@
       ],
       "additionalProperties": false
     },
-    "ModelsResponse": {
+    "SsePageEvent": {
       "properties": {
-        "default": {
-          "type": "string"
+        "page": {
+          "$ref": "#/definitions/Site"
         },
-        "models": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "type": {
+          "type": "string",
+          "enum": [
+            "page"
+          ]
         }
       },
       "type": "object",
       "required": [
-        "default",
-        "models"
+        "page",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -514,143 +657,20 @@
         "targets"
       ],
       "additionalProperties": false
-    },
-    "Scan": {
-      "properties": {
-        "finished_at": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "type": "integer"
-        },
-        "options": {
-          "type": "object",
-          "additionalProperties": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "started_at": {
-          "type": "string"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "running",
-            "complete",
-            "failed"
-          ]
-        }
-      },
-      "type": "object",
-      "required": [
-        "finished_at",
-        "id",
-        "options",
-        "started_at",
-        "status"
-      ],
-      "additionalProperties": false
-    },
-    "ScansResponse": {
-      "properties": {
-        "scans": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/Scan"
-          }
-        }
-      },
-      "type": "object",
-      "required": [
-        "scans"
-      ],
-      "additionalProperties": false
-    },
-    "ChecklistItem": {
-      "properties": {
-        "fingerprint": {
-          "type": "string"
-        },
-        "first_seen_scan_id": {
-          "type": "integer"
-        },
-        "kind": {
-          "type": "string"
-        },
-        "last_seen_scan_id": {
-          "type": "integer"
-        },
-        "notes": {
-          "type": "string"
-        },
-        "page_path": {
-          "type": "string"
-        },
-        "severity": {
-          "type": "string",
-          "enum": [
-            "critical",
-            "high",
-            "medium",
-            "low",
-            "info"
-          ]
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "open",
-            "confirmed",
-            "false_positive",
-            "fixed"
-          ]
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "type": "object",
-      "required": [
-        "fingerprint",
-        "first_seen_scan_id",
-        "kind",
-        "last_seen_scan_id",
-        "notes",
-        "page_path",
-        "severity",
-        "status",
-        "title"
-      ],
-      "additionalProperties": false
-    },
-    "ChecklistResponse": {
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ChecklistItem"
-          }
-        }
-      },
-      "type": "object",
-      "required": [
-        "items"
-      ],
-      "additionalProperties": false
     }
   },
-  "type": "object",
   "properties": {
-    "SsePageEvent": {
-      "$ref": "#/definitions/SsePageEvent"
+    "ChecklistResponse": {
+      "$ref": "#/definitions/ChecklistResponse"
+    },
+    "ModelsResponse": {
+      "$ref": "#/definitions/ModelsResponse"
+    },
+    "ScansResponse": {
+      "$ref": "#/definitions/ScansResponse"
+    },
+    "SessionResponse": {
+      "$ref": "#/definitions/SessionResponse"
     },
     "SseDoneEvent": {
       "$ref": "#/definitions/SseDoneEvent"
@@ -658,17 +678,12 @@
     "SseErrorEvent": {
       "$ref": "#/definitions/SseErrorEvent"
     },
-    "ModelsResponse": {
-      "$ref": "#/definitions/ModelsResponse"
+    "SsePageEvent": {
+      "$ref": "#/definitions/SsePageEvent"
     },
     "TargetsResponse": {
       "$ref": "#/definitions/TargetsResponse"
-    },
-    "ScansResponse": {
-      "$ref": "#/definitions/ScansResponse"
-    },
-    "ChecklistResponse": {
-      "$ref": "#/definitions/ChecklistResponse"
     }
-  }
+  },
+  "type": "object"
 }

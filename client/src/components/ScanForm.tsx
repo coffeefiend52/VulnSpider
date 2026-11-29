@@ -13,7 +13,7 @@ import {
 import { IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 
-import { API_URL } from '../api';
+import { apiFetch } from '../api';
 
 interface ScanFormProps {
   loading: boolean;
@@ -37,7 +37,7 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
 
   // Fetch available models from the backend on mount
   useState(() => {
-    fetch(`${API_URL}/models`)
+    apiFetch('/models')
       .then((r) => r.json())
       .then((data) => {
         const list: string[] = data.models ?? [];

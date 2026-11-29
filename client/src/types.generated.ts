@@ -1,6 +1,62 @@
 // AUTO-GENERATED — do not edit by hand.
 // Run `npm run gen:types` (after `make schema` in server/) to regenerate.
 
+export interface ChecklistResponse {
+  items: ChecklistItem[];
+}
+export interface ChecklistItem {
+  fingerprint: string;
+  first_seen_scan_id: number;
+  kind: string;
+  last_seen_scan_id: number;
+  notes: string;
+  page_path: string;
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
+  status: 'open' | 'confirmed' | 'false_positive' | 'fixed';
+  title: string;
+}
+export interface ModelsResponse {
+  default: string;
+  models: string[];
+}
+export interface ScansResponse {
+  scans: Scan[];
+}
+export interface Scan {
+  finished_at: string | null;
+  id: number;
+  options: {
+    [k: string]: unknown;
+  };
+  started_at: string;
+  status: 'running' | 'complete' | 'failed';
+}
+export interface SessionResponse {
+  username: string;
+}
+export interface SseDoneEvent {
+  certificate: {
+    [k: string]: unknown;
+  } | null;
+  robots_txt: RobotsTxtResult | null;
+  type: 'done';
+}
+export interface RobotsTxtResult {
+  crawl_delay: number | null;
+  found: boolean;
+  raw: string | null;
+  rules: RobotsTxtRule[];
+  sitemaps: string[];
+}
+export interface RobotsTxtRule {
+  allowed: string[];
+  disallowed: string[];
+  user_agent: string;
+}
+export interface SseErrorEvent {
+  message: string;
+  type: 'error';
+}
 export interface SsePageEvent {
   page: Site;
   type: 'page';
@@ -72,33 +128,6 @@ export interface PrefilterCandidate {
   snippet: string;
   source: string;
 }
-export interface SseDoneEvent {
-  certificate: {
-    [k: string]: unknown;
-  } | null;
-  robots_txt: RobotsTxtResult | null;
-  type: 'done';
-}
-export interface RobotsTxtResult {
-  crawl_delay: number | null;
-  found: boolean;
-  raw: string | null;
-  rules: RobotsTxtRule[];
-  sitemaps: string[];
-}
-export interface RobotsTxtRule {
-  allowed: string[];
-  disallowed: string[];
-  user_agent: string;
-}
-export interface SseErrorEvent {
-  message: string;
-  type: 'error';
-}
-export interface ModelsResponse {
-  default: string;
-  models: string[];
-}
 export interface TargetsResponse {
   targets: Target[];
 }
@@ -107,30 +136,4 @@ export interface Target {
   created_at: string;
   id: number;
   scan_count: number;
-}
-export interface ScansResponse {
-  scans: Scan[];
-}
-export interface Scan {
-  finished_at: string | null;
-  id: number;
-  options: {
-    [k: string]: unknown;
-  };
-  started_at: string;
-  status: 'running' | 'complete' | 'failed';
-}
-export interface ChecklistResponse {
-  items: ChecklistItem[];
-}
-export interface ChecklistItem {
-  fingerprint: string;
-  first_seen_scan_id: number;
-  kind: string;
-  last_seen_scan_id: number;
-  notes: string;
-  page_path: string;
-  severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
-  status: 'open' | 'confirmed' | 'false_positive' | 'fixed';
-  title: string;
 }

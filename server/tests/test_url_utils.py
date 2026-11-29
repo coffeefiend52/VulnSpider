@@ -1,8 +1,10 @@
 import socket
+from types import SimpleNamespace
 
 import pytest
+import requests
 
-from crawler.url_utils import _is_ssrf_safe, categorize_url
+from crawler.url_utils import _is_ssrf_safe, categorize_url, safe_get
 
 
 def _fake_getaddrinfo(*ips):
@@ -73,3 +75,41 @@ class TestCategorizeUrl:
     )
     def test_categorizes(self, href, expected):
         assert categorize_url(href) == expected
+
+
+class TestIsSsrfSafeSharedAddressSpace:
+    def test_blocks_carrier_grade_nat_range(self, monkeypatch):
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("100.64.0.1"))
+        assert _is_ssrf_safe("cgnat.example") is False
+
+    def test_blocks_ipv4_mapped_loopback(self, monkeypatch):
+        monkeypatch.setattr(
+            socket, "getaddrinfo", _fake_getaddrinfo("::ffff:127.0.0.1")
+        )
+        assert _is_ssrf_safe("mapped.example") is False
+
+    def test_missing_hostname_is_unsafe(self):
+        assert _is_ssrf_safe(None) is False
+
+
+class TestSafeGet:
+    def test_first_request_is_checked_not_just_redirects(self, monkeypatch):
+        # DNS rebinding: the host was public when the crawl was submitted, but
+        # now resolves to loopback. safe_get must refuse before sending.
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("127.0.0.1"))
+        sent = []
+        monkeypatch.setattr(requests, "get", lambda *a, **k: sent.append(a))
+
+        with pytest.raises(requests.ConnectionError):
+            safe_get("http://rebound.example/")
+        assert sent == []
+
+    def test_redirect_to_disallowed_scheme_is_blocked(self, monkeypatch):
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("8.8.8.8"))
+        redirect = SimpleNamespace(
+            headers={"Location": "file:///etc/passwd"}, is_redirect=True
+        )
+        monkeypatch.setattr(requests, "get", lambda *a, **k: redirect)
+
+        with pytest.raises(requests.exceptions.InvalidURL):
+            safe_get("http://example.com/")

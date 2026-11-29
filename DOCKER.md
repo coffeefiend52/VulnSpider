@@ -41,7 +41,9 @@ docker run -p 127.0.0.1:5000:5000 -v ${PWD}/server:/app -v scan_data:/data ai-we
 ```
 
 ### Environment Variables
-- `FLASK_ENV`: Set to `production` for production builds
+- `ALLOWED_HOSTS`: Host header names the API answers to
+  (default `localhost,127.0.0.1,[::1]`)
+- `GUNICORN_THREADS`: Threads per gunicorn worker (default `8`)
 - `PYTHONUNBUFFERED`: Ensures Python output is sent straight to terminal
 - `SCAN_DB_PATH`: Path to the SQLite database (`/data/scans.sqlite3` in the image)
 
@@ -53,7 +55,9 @@ examples above mount the same named volume. Remove it with
 
 ### Ports
 Ports are published on `127.0.0.1` only, so the API isn't reachable from other
-machines. Don't change this unless you add authentication first.
+machines. The API requires signing in, but registration is open and it's
+served over plain HTTP, so if you do expose it beyond this machine, put it
+behind TLS and add the hostname to `ALLOWED_HOSTS`.
 
 ## Health Check
 The container includes a health check endpoint at `/health` that returns:
@@ -65,6 +69,8 @@ The container includes a health check endpoint at `/health` that returns:
 ```
 
 ## Security Features
+- ✅ User accounts (scrypt-hashed passwords, HttpOnly session cookies), with per-user data
+- ✅ Host header allowlist (blocks DNS rebinding)
 - ✅ Non-root user execution
 - ✅ Minimal base image (python:3.11-slim)
 - ✅ No cache pip installations

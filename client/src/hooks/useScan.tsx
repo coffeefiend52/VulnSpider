@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import type { ScanData, Site, SseDoneEvent, SseErrorEvent, SsePageEvent } from '../types';
 
-import { API_URL } from '../api';
+import { apiFetch } from '../api';
 
 type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent;
 
@@ -35,7 +35,7 @@ export function useScan() {
     });
 
     try {
-      const response = await fetch(`${API_URL}/crawl`, {
+      const response = await apiFetch('/crawl', {
         body: JSON.stringify({
           max_pages: maxPages,
           model,

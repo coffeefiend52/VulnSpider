@@ -167,6 +167,10 @@ class ModelsResponse(Schema):
     default = fields.Str(required=True)
 
 
+class SessionResponse(Schema):
+    username = fields.Str(required=True)
+
+
 class Target(Schema):
     id = fields.Int(required=True)
     base_url = fields.Str(required=True)

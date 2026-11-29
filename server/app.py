@@ -1,22 +1,27 @@
 import json
 import logging
 import os
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 import requests as http_client
-from flask import Flask, Response, jsonify, request, stream_with_context
+from flask import Flask, Response, g, jsonify, request, stream_with_context
 from flask_cors import CORS
-from marshmallow import Schema, ValidationError, fields, post_load
+from marshmallow import Schema, ValidationError, fields, post_load, validate
 
+import accounts
+import auth
 import db
 from analysis.code_analysis import OLLAMA_BASE_URL, OLLAMA_MODEL
 from crawler.crawler import crawl_website_stream
 from crawler.url_utils import _is_ssrf_safe
+from db import CHECKLIST_STATUSES
 from schemas import (
     SSE_EVENT_SCHEMAS,
     ChecklistResponse,
     ModelsResponse,
     ScansResponse,
+    SessionResponse,
     TargetsResponse,
 )
 
@@ -31,33 +36,147 @@ app = Flask(__name__)
 _cors_origins = [
     o.strip()
     for o in os.environ.get(
-        "CORS_ORIGINS", "http://localhost:5173,http://localhost:4000"
+        # 3000 is the Vite dev server (client/vite.config.ts), 4000 the
+        # docker-compose client, 5173 Vite's default port.
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:4000,http://localhost:5173",
     ).split(",")
     if o.strip()
 ]
-# Match all routes so /models and any future endpoints are also covered
-CORS(app, resources={r"/*": {"origins": _cors_origins}})
+# Match all routes so /models and any future endpoints are also covered.
+# supports_credentials lets the browser send the session cookie cross-port.
+CORS(app, resources={r"/*": {"origins": _cors_origins}}, supports_credentials=True)
 
 db.init_db()
+
+app.config["ALLOWED_HOSTS"] = auth.allowed_hosts()
+
+# Reachable without a session: the container healthcheck, and signing in/up.
+_PUBLIC_ENDPOINTS = {"health_check", "login", "register"}
+
+
+@app.before_request
+def enforce_access_control():
+    if not auth.host_is_allowed(request.host, app.config["ALLOWED_HOSTS"]):
+        logger.warning("Rejected request with Host %r", request.host)
+        return jsonify({"error": "host not allowed"}), 403
+    # CORS preflights carry no credentials; flask-cors answers them.
+    if request.method == "OPTIONS" or request.endpoint in _PUBLIC_ENDPOINTS:
+        return None
+    user = accounts.session_user(auth.presented_token(request))
+    if user is None:
+        return jsonify({"error": "authentication required"}), 401
+    g.user = user
+    # Every /targets/<id>/... route is scoped to the signed-in user here, in
+    # one place, so a new route can't forget the check. Someone else's target
+    # is reported as missing rather than forbidden, to not reveal it exists.
+    target_id = (request.view_args or {}).get("target_id")
+    if target_id is not None and not db.target_belongs_to(target_id, user["id"]):
+        return jsonify({"error": "target not found"}), 404
+    return None
+
+
+class CredentialsSchema(Schema):
+    username = fields.Str(required=True)
+    password = fields.Str(required=True)
+
+
+class RegisterSchema(Schema):
+    username = fields.Str(
+        required=True,
+        validate=validate.Regexp(
+            accounts.USERNAME_PATTERN, error=accounts.USERNAME_RULE
+        ),
+    )
+    password = fields.Str(
+        required=True,
+        validate=validate.Length(
+            max=accounts.MAX_PASSWORD_LENGTH, min=accounts.MIN_PASSWORD_LENGTH
+        ),
+    )
+
+
+credentials_schema = CredentialsSchema()
+register_schema = RegisterSchema()
+
+
+def _signed_in_response(user_id: int, username: str, status: int) -> Response:
+    token = accounts.create_session(user_id)
+    response = jsonify(_session_payload(username))
+    response.status_code = status
+    response.set_cookie(
+        auth.COOKIE_NAME,
+        token,
+        httponly=True,
+        max_age=int(accounts.SESSION_LIFETIME.total_seconds()),
+        samesite="Strict",
+        secure=request.is_secure,
+    )
+    return response
+
+
+def _session_payload(username: str) -> dict:
+    payload = SessionResponse().dump({"username": username})
+    SessionResponse().load(payload)
+    return payload
+
+
+@app.route("/auth/register", methods=["POST"])
+def register():
+    try:
+        body = register_schema.load(request.get_json(silent=True) or {})
+    except ValidationError as err:
+        return jsonify({"error": err.messages}), 400
+    try:
+        user_id = accounts.create_account(body["username"], body["password"])
+    except accounts.UsernameTaken:
+        return jsonify({"error": {"username": ["That username is taken"]}}), 409
+    logger.info("Registered account %s", body["username"])
+    return _signed_in_response(user_id, body["username"], 201)
+
+
+@app.route("/auth/login", methods=["POST"])
+def login():
+    try:
+        body = credentials_schema.load(request.get_json(silent=True) or {})
+    except ValidationError as err:
+        return jsonify({"error": err.messages}), 400
+    password = body["password"][: accounts.MAX_PASSWORD_LENGTH + 1]
+    user = accounts.authenticate(body["username"], password)
+    if user is None:
+        logger.warning(
+            "Failed login for %r from %s", body["username"], request.remote_addr
+        )
+        return jsonify({"error": "Incorrect username or password"}), 401
+    return _signed_in_response(user["id"], user["username"], 200)
+
+
+@app.route("/auth/logout", methods=["POST"])
+def logout():
+    accounts.delete_session(auth.presented_token(request))
+    response = Response(status=204)
+    response.delete_cookie(auth.COOKIE_NAME, httponly=True, samesite="Strict")
+    return response
+
+
+@app.route("/auth/session", methods=["GET"])
+def session_status():
+    # Reaching this handler at all means enforce_access_control found a session.
+    return jsonify(_session_payload(g.user["username"])), 200
 
 
 class CrawlRequestSchema(Schema):
     url = fields.URL(required=True)
-    headers = fields.Dict(missing={})
-    max_pages = fields.Int(
-        missing=50,
-        validate=lambda x: 1 <= x <= 200 or ValueError("must be between 1 and 200"),
-    )
+    # Values go straight into outgoing request headers, so they must be strings.
+    headers = fields.Dict(keys=fields.Str(), load_default=dict, values=fields.Str())
+    max_pages = fields.Int(load_default=50, validate=validate.Range(max=200, min=1))
     max_depth = fields.Int(
-        allow_none=True,
-        missing=None,
-        validate=lambda x: x is None
-        or (1 <= x <= 20 or ValueError("must be between 1 and 20")),
+        allow_none=True, load_default=None, validate=validate.Range(max=20, min=1)
     )
-    respect_robots = fields.Bool(missing=False)
+    respect_robots = fields.Bool(load_default=False)
     model = fields.Str(
-        missing=OLLAMA_MODEL,
-        validate=lambda x: x.strip() or ValueError("must be non-empty"),
+        load_default=OLLAMA_MODEL,
+        validate=validate.Regexp(r"\S", error="must be non-empty"),
     )
 
     @post_load
@@ -76,7 +195,13 @@ class CrawlRequestSchema(Schema):
         return data
 
 
+class ChecklistPatchSchema(Schema):
+    notes = fields.Str(load_default=None)
+    status = fields.Str(load_default=None, validate=validate.OneOf(CHECKLIST_STATUSES))
+
+
 crawl_schema = CrawlRequestSchema()
+checklist_patch_schema = ChecklistPatchSchema()
 
 
 def _validate_sse_event(event: dict) -> dict:
@@ -96,7 +221,7 @@ def _validate_sse_event(event: dict) -> dict:
 @app.route("/crawl", methods=["POST"])
 def crawl():
     try:
-        params = crawl_schema.load(request.get_json())
+        params = crawl_schema.load(request.get_json(silent=True))
     except ValidationError as err:
         return jsonify({"error": err.messages}), 400
 
@@ -106,6 +231,9 @@ def crawl():
         "model": params["model"],
         "respect_robots": params["respect_robots"],
     }
+
+    started_at = datetime.now(UTC).isoformat()
+    user_id = g.user["id"]
 
     def generate():
         pages = []
@@ -129,7 +257,14 @@ def crawl():
             yield f"data: {json.dumps(error_event)}\n\n"
         finally:
             try:
-                db.record_scan(params["base_url"], options, pages, status)
+                db.record_scan(
+                    user_id,
+                    params["base_url"],
+                    options,
+                    pages,
+                    status,
+                    started_at=started_at,
+                )
             except Exception:
                 logger.exception("Failed to record scan for %s", params["base_url"])
 
@@ -175,7 +310,7 @@ def _validated_json(schema_cls, payload):
 
 @app.route("/targets", methods=["GET"])
 def get_targets():
-    return _validated_json(TargetsResponse, {"targets": db.list_targets()})
+    return _validated_json(TargetsResponse, {"targets": db.list_targets(g.user["id"])})
 
 
 @app.route("/targets/<int:target_id>/scans", methods=["GET"])
@@ -191,16 +326,13 @@ def get_checklist(target_id):
 
 @app.route("/targets/<int:target_id>/checklist/<fingerprint>", methods=["PATCH"])
 def patch_checklist_item(target_id, fingerprint):
-    body = request.get_json(silent=True) or {}
     try:
-        updated = db.update_checklist_item(
-            target_id,
-            fingerprint,
-            notes=body.get("notes"),
-            status=body.get("status"),
-        )
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        body = checklist_patch_schema.load(request.get_json(silent=True) or {})
+    except ValidationError as err:
+        return jsonify({"error": err.messages}), 400
+    updated = db.update_checklist_item(
+        target_id, fingerprint, notes=body["notes"], status=body["status"]
+    )
     if not updated:
         return jsonify({"error": "item not found, or nothing to update"}), 404
     return jsonify({"ok": True}), 200
