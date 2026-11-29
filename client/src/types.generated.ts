@@ -53,6 +53,7 @@ export interface RobotsTxtResult {
   raw: string | null;
   rules: RobotsTxtRule[];
   sitemaps: string[];
+  unreachable: boolean;
 }
 export interface RobotsTxtRule {
   allowed: string[];

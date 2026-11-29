@@ -23,6 +23,10 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
               <Badge color="orange" size="xs" variant="light">
                 {allDisallowed.length} disallowed path{allDisallowed.length !== 1 ? 's' : ''}
               </Badge>
+            ) : robotsTxt.unreachable ? (
+              <Badge color="red" size="xs" variant="light">
+                Unreachable
+              </Badge>
             ) : (
               <Badge color="gray" size="xs" variant="light">
                 Not found
@@ -31,7 +35,13 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
           </Group>
         </Accordion.Control>
         <Accordion.Panel>
-          {!robotsTxt.found ? (
+          {robotsTxt.unreachable ? (
+            <Text c="dimmed" size="xs">
+              robots.txt couldn&apos;t be fetched: the server returned an error or didn&apos;t
+              answer. The robots.txt standard treats that as disallowing the whole site, so with
+              &quot;Respect robots.txt&quot; on, nothing is crawled.
+            </Text>
+          ) : !robotsTxt.found ? (
             <Text c="dimmed" size="xs">
               No robots.txt file was found at this origin.
             </Text>

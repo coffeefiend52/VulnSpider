@@ -485,3 +485,75 @@ class TestRobotsInTheCrawl:
         )
 
         assert all(throttle is None for _, throttle in calls)
+
+
+class TestQueryStringPages:
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            ("https://example.com", "/"),
+            ("https://example.com/item", "/item"),
+            ("https://example.com/item?id=1", "/item?id=1"),
+            ("https://example.com/?q=a&b=2", "/?q=a&b=2"),
+        ],
+    )
+    def test_page_path_keeps_the_query_string(self, url, expected):
+        assert crawler_module.page_path(url) == expected
+
+    def test_pages_differing_only_by_query_stay_separate(self, monkeypatch):
+        def fake_get(url, **kwargs):
+            return _fake_response("<html></html>", url=url)
+
+        monkeypatch.setattr(crawler_module, "safe_get", fake_get)
+        _no_llm(monkeypatch)
+
+        paths = [
+            crawler_module.process_page(f"https://example.com/item?id={i}")[0]["path"]
+            for i in (1, 2)
+        ]
+
+        assert paths == ["/item?id=1", "/item?id=2"]
+
+
+class TestUnreachableRobotsTxt:
+    def _crawl(self, monkeypatch, respect_robots):
+        fetched = []
+
+        def fake_process_page(
+            url, headers=None, model=None, script_cache=None, throttle=None
+        ):
+            fetched.append(url)
+            return {"path": url}, []
+
+        monkeypatch.setattr(crawler_module, "process_page", fake_process_page)
+        monkeypatch.setattr(
+            crawler_module,
+            "fetch_robots_txt",
+            lambda base_url, headers=None: {
+                "crawl_delay": None,
+                "found": False,
+                "rules": [],
+                "unreachable": True,
+            },
+        )
+        events = list(
+            crawler_module.crawl_website_stream(
+                "https://example.com",
+                "https://example.com",
+                respect_robots=respect_robots,
+            )
+        )
+        return fetched, events
+
+    def test_unreachable_robots_txt_blocks_the_crawl_when_respected(self, monkeypatch):
+        fetched, events = self._crawl(monkeypatch, respect_robots=True)
+
+        assert fetched == []
+        (skipped,) = [e for e in events if e["type"] == "skipped"]
+        assert skipped["reason"] == "robots"
+        assert "couldn't be fetched" in skipped["message"]
+
+    def test_unreachable_robots_txt_is_ignored_when_not_respected(self, monkeypatch):
+        fetched, _events = self._crawl(monkeypatch, respect_robots=False)
+
+        assert fetched == ["https://example.com/"]

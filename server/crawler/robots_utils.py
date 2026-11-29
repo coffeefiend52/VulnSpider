@@ -29,14 +29,23 @@ logger = logging.getLogger(__name__)
 USER_AGENT_TOKEN = "ai-web-crawler-security"
 
 
-def _not_found() -> dict:
+def _not_found(unreachable: bool = False) -> dict:
     return {
         "crawl_delay": None,
         "found": False,
         "raw": None,
         "rules": [],
         "sitemaps": [],
+        "unreachable": unreachable,
     }
+
+
+def _is_unreachable(error: requests.RequestException) -> bool:
+    """RFC 9309 2.3.1: a 4xx means there's no robots.txt (crawl freely);
+    a 5xx or no response at all means it's unreachable (crawl nothing)."""
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        return error.response.status_code >= 500
+    return True
 
 
 def fetch_robots_txt(
@@ -53,14 +62,23 @@ def fetch_robots_txt(
       - sitemaps      (list[str])   : Sitemap: directive values
       - crawl_delay   (float|None)  : the Crawl-delay that applies to
                                       *user_agent* (its own group, else "*")
+      - unreachable   (bool)        : the server errored (5xx) or didn't
+                                      answer, so per RFC 9309 the whole site
+                                      should be treated as disallowed
     """
     url = base_url.rstrip("/") + "/robots.txt"
     try:
         response = safe_get(url, headers=headers, timeout=10)
         response.raise_for_status()
     except requests.RequestException as e:
-        logger.info("robots.txt not found or unreachable at %s: %s", url, e)
-        return _not_found()
+        unreachable = _is_unreachable(e)
+        logger.info(
+            "robots.txt %s at %s: %s",
+            "unreachable" if unreachable else "not found",
+            url,
+            e,
+        )
+        return _not_found(unreachable=unreachable)
     return parse_robots_txt(response.text, user_agent=user_agent)
 
 
@@ -122,6 +140,7 @@ def parse_robots_txt(raw: str, user_agent: str = USER_AGENT_TOKEN) -> dict:
         "raw": raw,
         "rules": rules,
         "sitemaps": sitemaps,
+        "unreachable": False,
     }
 
 

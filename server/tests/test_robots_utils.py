@@ -1,5 +1,7 @@
 import pytest
+import requests
 
+from crawler import robots_utils
 from crawler.robots_utils import USER_AGENT_TOKEN, is_allowed, parse_robots_txt
 
 
@@ -130,3 +132,45 @@ class TestMatching:
 
         assert not is_allowed("/a.b(c)", rules)
         assert is_allowed("/aXb(c)", rules)
+
+
+class TestFetchStatus:
+    """RFC 9309 2.3.1: 4xx means no robots.txt; 5xx or no answer, unreachable."""
+
+    def _fetch(self, monkeypatch, outcome):
+        def fake_safe_get(url, headers=None, timeout=None):
+            if isinstance(outcome, Exception):
+                raise outcome
+            response = requests.Response()
+            response.status_code = outcome
+            response._content = b"User-agent: *\nDisallow: /private\n"
+            response.url = url
+            return response
+
+        monkeypatch.setattr(robots_utils, "safe_get", fake_safe_get)
+        return robots_utils.fetch_robots_txt("https://example.com")
+
+    def test_found(self, monkeypatch):
+        result = self._fetch(monkeypatch, 200)
+
+        assert (result["found"], result["unreachable"]) == (True, False)
+
+    @pytest.mark.parametrize("status", [401, 403, 404, 410])
+    def test_client_error_means_no_robots_txt(self, monkeypatch, status):
+        result = self._fetch(monkeypatch, status)
+
+        assert (result["found"], result["unreachable"]) == (False, False)
+
+    @pytest.mark.parametrize("status", [500, 502, 503])
+    def test_server_error_means_unreachable(self, monkeypatch, status):
+        result = self._fetch(monkeypatch, status)
+
+        assert (result["found"], result["unreachable"]) == (False, True)
+
+    @pytest.mark.parametrize(
+        "error", [requests.ConnectionError("refused"), requests.Timeout("slow")]
+    )
+    def test_no_answer_means_unreachable(self, monkeypatch, error):
+        result = self._fetch(monkeypatch, error)
+
+        assert (result["found"], result["unreachable"]) == (False, True)

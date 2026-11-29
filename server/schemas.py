@@ -151,6 +151,9 @@ class RobotsTxtResult(Schema):
     sitemaps = fields.List(fields.Str(), required=True)
     # Seconds; robots.txt allows fractions ("Crawl-delay: 0.5").
     crawl_delay = fields.Float(allow_none=True, required=True)
+    # The server errored or didn't answer, so per RFC 9309 the site counts
+    # as fully disallowed (only enforced when respecting robots.txt).
+    unreachable = fields.Bool(required=True)
 
 
 class SsePageEvent(Schema):

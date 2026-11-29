@@ -576,6 +576,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "unreachable": {
+          "type": "boolean"
         }
       },
       "type": "object",
@@ -584,7 +587,8 @@
         "found",
         "raw",
         "rules",
-        "sitemaps"
+        "sitemaps",
+        "unreachable"
       ],
       "additionalProperties": false
     },

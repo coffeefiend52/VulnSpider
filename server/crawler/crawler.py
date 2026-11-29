@@ -80,6 +80,16 @@ def _normalize_url(url: str) -> str:
     return parsed._replace(path=parsed.path or "/").geturl()
 
 
+def page_path(url: str) -> str:
+    """How a page is identified in results: its path plus any query string.
+
+    The query is kept so /item?id=1 and /item?id=2, which the crawler
+    fetches as separate pages, don't merge into one "/item" in the results.
+    """
+    parsed = urlparse(url)
+    return (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+
+
 def _same_host(a: str, b: str) -> bool:
     return urlparse(a).netloc.lower() == urlparse(b).netloc.lower()
 
@@ -270,7 +280,7 @@ def process_page(
             }
             for value in _iter_link_values(soup)
         ],
-        "path": urlparse(final_url).path or "/",
+        "path": page_path(final_url),
         "prefilter_candidates": [
             _candidate_dict(c, "page") for c in run_rules(raw_html, HTML)
         ]
@@ -332,7 +342,7 @@ def crawl_website_stream(
     def skipped(url, reason, message):
         return {
             "message": message,
-            "path": urlparse(url).path or "/",
+            "path": page_path(url),
             "reason": reason,
             "type": "skipped",
             "url": url,
@@ -359,13 +369,21 @@ def crawl_website_stream(
     # Fetch and parse robots.txt at crawl start
     robots_txt = fetch_robots_txt(base_url, headers=merged_headers)
 
+    robots_unreachable = respect_robots and robots_txt.get("unreachable", False)
+    robots_block_message = (
+        "robots.txt couldn't be fetched (server error or no response), so the "
+        "robots.txt standard treats the whole site as disallowed"
+        if robots_unreachable
+        else "Disallowed by robots.txt"
+    )
+
     def _is_allowed(url):
+        if robots_unreachable:
+            return False
         if not (respect_robots and robots_txt["found"]):
             return True
-        parsed = urlparse(url)
         # Rules can match on the query string too ("Disallow: /*?sessionid=").
-        path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-        return is_allowed(path, robots_txt["rules"])
+        return is_allowed(page_path(url), robots_txt["rules"])
 
     throttle = None
     requested_delay = robots_txt.get("crawl_delay")
@@ -388,8 +406,8 @@ def crawl_website_stream(
             ):
                 url, depth = frontier.popleft()
                 if not _is_allowed(url):
-                    logger.info("Skipping %s (disallowed by robots.txt)", url)
-                    yield skipped(url, "robots", "Disallowed by robots.txt")
+                    logger.info("Skipping %s (%s)", url, robots_block_message)
+                    yield skipped(url, "robots", robots_block_message)
                     continue
                 future = executor.submit(
                     process_page,
