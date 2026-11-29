@@ -65,7 +65,9 @@ CREATE TABLE IF NOT EXISTS scan (
     started_at TEXT NOT NULL,
     finished_at TEXT,
     options TEXT NOT NULL,
-    status TEXT NOT NULL
+    status TEXT NOT NULL,
+    page_count INTEGER,
+    skipped_count INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS observation (
@@ -185,10 +187,24 @@ def _migrate_checklist_scope(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_scan_counts(conn: sqlite3.Connection) -> None:
+    """Add scan.page_count/skipped_count; older scans keep NULL (unknown)."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(scan)")}
+    if not columns or "page_count" in columns:
+        return
+    conn.executescript(
+        "BEGIN;"
+        "ALTER TABLE scan ADD COLUMN page_count INTEGER;"
+        "ALTER TABLE scan ADD COLUMN skipped_count INTEGER;"
+        "COMMIT;"
+    )
+
+
 def init_db(path: str | None = None) -> None:
     with _connect(path) as conn:
         _migrate_target_ownership(conn)
         _migrate_checklist_scope(conn)
+        _migrate_scan_counts(conn)
         conn.executescript(_SCHEMA)
 
 
@@ -366,25 +382,29 @@ def record_scan(
     pages: list[dict],
     status: str,
     path: str | None = None,
+    skipped_count: int = 0,
     started_at: str | None = None,
 ) -> int:
     """Store one scan and its observations, and update the target's checklist.
 
     *started_at* is when the crawl began; it defaults to now, i.e. the same as
-    finished_at, for callers that don't track it.
+    finished_at, for callers that don't track it. *skipped_count* is how many
+    pages were found but produced no results (failed, not HTML, ...).
     """
     finished_at = _now()
     with _connect(path) as conn:
         target_id = _get_or_create_target(conn, user_id, base_url)
         cur = conn.execute(
-            "INSERT INTO scan (target_id, started_at, finished_at, options, status) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO scan (target_id, started_at, finished_at, options, status, "
+            "page_count, skipped_count) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 target_id,
                 started_at or finished_at,
                 finished_at,
                 json.dumps(options),
                 status,
+                len(pages),
+                skipped_count,
             ),
         )
         scan_id = cur.lastrowid
@@ -456,8 +476,8 @@ def list_targets(user_id: int, path: str | None = None) -> list[dict]:
 def list_scans(target_id: int, path: str | None = None) -> list[dict]:
     with _connect(path) as conn:
         rows = conn.execute(
-            "SELECT id, started_at, finished_at, options, status FROM scan "
-            "WHERE target_id = ? ORDER BY id DESC",
+            "SELECT id, started_at, finished_at, options, status, page_count, "
+            "skipped_count FROM scan WHERE target_id = ? ORDER BY id DESC",
             (target_id,),
         ).fetchall()
     return [{**dict(r), "options": json.loads(r["options"])} for r in rows]

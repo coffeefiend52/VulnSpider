@@ -21,6 +21,7 @@ import { OverallStats } from './components/OverallStats';
 import { PathCard } from './components/PathCard';
 import { RobotsTxtPanel } from './components/RobotsTxtPanel';
 import { ScanForm } from './components/ScanForm';
+import { SkippedPagesPanel } from './components/SkippedPagesPanel';
 import { useScan } from './hooks/useScan';
 
 type AuthState = 'checking' | 'signed-in' | 'signed-out';
@@ -145,9 +146,22 @@ function App() {
       <div className="app">
         {header}
         <main className="app-main app-main--centered">
-          <Text c="dimmed" ta="center">
-            No pages found for this scan.
-          </Text>
+          <Stack align="center" gap="md" w={480}>
+            <Text c="dimmed" ta="center">
+              {loading ? 'Scanning…' : 'No pages could be scanned.'}
+            </Text>
+            <div style={{ width: '100%' }}>
+              <SkippedPagesPanel
+                pagesNotVisited={scanData.pagesNotVisited}
+                skipped={scanData.skipped}
+              />
+            </div>
+            {!loading && (
+              <Button leftSection={<IconSearch size={16} />} onClick={reset} variant="light">
+                New Scan
+              </Button>
+            )}
+          </Stack>
         </main>
       </div>
     );
@@ -186,6 +200,17 @@ function App() {
           </ScrollArea>
 
           <div className="navbar-footer">
+            {(scanData.skipped.length > 0 || (scanData.pagesNotVisited ?? 0) > 0) && (
+              <>
+                <Divider />
+                <div className="navbar-footer-section">
+                  <SkippedPagesPanel
+                    pagesNotVisited={scanData.pagesNotVisited}
+                    skipped={scanData.skipped}
+                  />
+                </div>
+              </>
+            )}
             {scanData.robots_txt && (
               <>
                 <Divider />

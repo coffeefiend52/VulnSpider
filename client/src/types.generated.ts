@@ -30,6 +30,8 @@ export interface Scan {
   options: {
     [k: string]: unknown;
   };
+  page_count: number | null;
+  skipped_count: number | null;
   started_at: string;
   status: 'running' | 'complete' | 'failed';
 }
@@ -40,6 +42,7 @@ export interface SseDoneEvent {
   certificate: {
     [k: string]: unknown;
   } | null;
+  pages_not_visited: number;
   robots_txt: RobotsTxtResult | null;
   type: 'done';
 }
@@ -73,6 +76,7 @@ export interface Site {
   path: string;
   prefilter_candidates: PrefilterCandidate[];
   response_headers: string[];
+  truncated_sources: TruncatedSource[];
 }
 export interface CodeFinding {
   content: string;
@@ -129,6 +133,18 @@ export interface PrefilterCandidate {
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
   snippet: string;
   source: string;
+}
+export interface TruncatedSource {
+  analyzed_chars: number;
+  source: string;
+  total_chars: number;
+}
+export interface SseSkippedEvent {
+  message: string;
+  path: string;
+  reason: 'error' | 'fetch_failed' | 'not_html' | 'off_site' | 'robots';
+  type: 'skipped';
+  url: string;
 }
 export interface TargetsResponse {
   targets: Target[];

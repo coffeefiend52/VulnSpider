@@ -2,11 +2,30 @@ import { notifications } from '@mantine/notifications';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 
-import type { ScanData, Site, SseDoneEvent, SseErrorEvent, SsePageEvent } from '../types';
+import type {
+  ScanData,
+  Site,
+  SseDoneEvent,
+  SseErrorEvent,
+  SsePageEvent,
+  SseSkippedEvent,
+} from '../types';
 
 import { apiFetch } from '../api';
 
-type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent;
+type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent | SseSkippedEvent;
+
+const EMPTY_SCAN: ScanData = {
+  certificate: null,
+  pagesNotVisited: null,
+  robots_txt: null,
+  sites: [],
+  skipped: [],
+};
+
+function plural(count: number, word: string) {
+  return `${count} ${word}${count !== 1 ? 's' : ''}`;
+}
 
 export function useScan() {
   const [scanData, setScanData] = useState<null | ScanData>(null);
@@ -58,6 +77,7 @@ export function useScan() {
       const decoder = new TextDecoder();
       let buffer = '';
       let pageCount = 0;
+      let skippedCount = 0;
       let firstPage = true;
 
       while (true) {
@@ -93,11 +113,14 @@ export function useScan() {
                 prefilter_candidates: Array.isArray(event.page.prefilter_candidates)
                   ? event.page.prefilter_candidates
                   : [],
+                truncated_sources: Array.isArray(event.page.truncated_sources)
+                  ? event.page.truncated_sources
+                  : [],
               };
               pageCount++;
               setScanProgress(pageCount);
               setScanData((prev) => {
-                const base = prev ?? { certificate: null, robots_txt: null, sites: [] };
+                const base = prev ?? EMPTY_SCAN;
                 return { ...base, sites: [...base.sites, site] };
               });
               if (firstPage) {
@@ -112,19 +135,30 @@ export function useScan() {
                 title: 'Scanning…',
                 withCloseButton: false,
               });
+            } else if (event.type === 'skipped') {
+              skippedCount++;
+              setScanData((prev) => {
+                const base = prev ?? EMPTY_SCAN;
+                return { ...base, skipped: [...base.skipped, event] };
+              });
             } else if (event.type === 'done') {
-              setScanData((prev) =>
-                prev
-                  ? { ...prev, certificate: event.certificate, robots_txt: event.robots_txt }
-                  : null,
-              );
+              // Kept even when no page succeeded, so the skipped list can
+              // explain why the scan came back empty.
+              setScanData((prev) => ({
+                ...(prev ?? EMPTY_SCAN),
+                certificate: event.certificate,
+                pagesNotVisited: event.pages_not_visited,
+                robots_txt: event.robots_txt,
+              }));
               notifications.update({
                 autoClose: 4000,
                 color: 'teal',
                 icon: <IconCheck size={16} />,
                 id: notifId,
                 loading: false,
-                message: `Found ${pageCount} page${pageCount !== 1 ? 's' : ''}.`,
+                message:
+                  `Found ${plural(pageCount, 'page')}` +
+                  (skippedCount > 0 ? `, ${skippedCount} skipped.` : '.'),
                 title: 'Scan complete',
                 withCloseButton: true,
               });

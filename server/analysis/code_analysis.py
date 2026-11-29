@@ -267,28 +267,37 @@ def scan_code_for_vulnerabilities(
 
     Returns:
         dict: ``{"results": [...]}``, every finding already matching the
-        CodeFinding schema, plus ``"error"`` if the scan itself failed.
+        CodeFinding schema, plus ``"error"`` if the scan itself failed, and
+        ``"truncated": {"analyzed_chars", "total_chars"}`` if only the start
+        of *code* was sent to the model.
     """
-    try:
-        # Truncate oversized input to prevent context-window overflow
-        if len(code) > _MAX_INPUT_CHARS:
-            logger.warning(
-                "Input truncated from %d to %d characters for %s scan",
-                len(code),
-                _MAX_INPUT_CHARS,
-                content_type,
-            )
-            code = code[:_MAX_INPUT_CHARS]
+    # Truncate oversized input to prevent context-window overflow. Reported
+    # back, not just logged: anything past the cut was never seen by the
+    # model, and the user needs to know that part is only rule-checked.
+    truncated = None
+    if len(code) > _MAX_INPUT_CHARS:
+        logger.warning(
+            "Input truncated from %d to %d characters for %s scan",
+            len(code),
+            _MAX_INPUT_CHARS,
+            content_type,
+        )
+        truncated = {"analyzed_chars": _MAX_INPUT_CHARS, "total_chars": len(code)}
+        code = code[:_MAX_INPUT_CHARS]
 
+    try:
         response = _get_ollama(model).invoke(_build_prompt(code, content_type))
         data = _parse_json_response(response)
         index = SourceIndex(code)
-        return {
+        result = {
             "results": [
                 anchor_finding(finding, index)
                 for finding in _normalize_results(data.get("results", []))
             ]
         }
+        if truncated:
+            result["truncated"] = truncated
+        return result
 
     except Exception as e:
         logger.error("Ollama analysis failed: %s", e)

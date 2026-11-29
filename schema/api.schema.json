@@ -130,6 +130,18 @@
             ]
           }
         },
+        "page_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "skipped_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "started_at": {
           "type": "string"
         },
@@ -147,6 +159,8 @@
         "finished_at",
         "id",
         "options",
+        "page_count",
+        "skipped_count",
         "started_at",
         "status"
       ],
@@ -432,6 +446,26 @@
       ],
       "additionalProperties": false
     },
+    "TruncatedSource": {
+      "properties": {
+        "analyzed_chars": {
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "total_chars": {
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "required": [
+        "analyzed_chars",
+        "source",
+        "total_chars"
+      ],
+      "additionalProperties": false
+    },
     "Site": {
       "properties": {
         "code_analysis": {
@@ -481,6 +515,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "truncated_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TruncatedSource"
+          }
         }
       },
       "type": "object",
@@ -493,7 +533,8 @@
         "links",
         "path",
         "prefilter_candidates",
-        "response_headers"
+        "response_headers",
+        "truncated_sources"
       ],
       "additionalProperties": false
     },
@@ -572,6 +613,9 @@
             "null"
           ]
         },
+        "pages_not_visited": {
+          "type": "integer"
+        },
         "robots_txt": {
           "anyOf": [
             {
@@ -592,6 +636,7 @@
       "type": "object",
       "required": [
         "certificate",
+        "pages_not_visited",
         "robots_txt",
         "type"
       ],
@@ -632,6 +677,44 @@
       "required": [
         "page",
         "type"
+      ],
+      "additionalProperties": false
+    },
+    "SseSkippedEvent": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "error",
+            "fetch_failed",
+            "not_html",
+            "off_site",
+            "robots"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "skipped"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "message",
+        "path",
+        "reason",
+        "type",
+        "url"
       ],
       "additionalProperties": false
     },
@@ -696,6 +779,9 @@
     },
     "SsePageEvent": {
       "$ref": "#/definitions/SsePageEvent"
+    },
+    "SseSkippedEvent": {
+      "$ref": "#/definitions/SseSkippedEvent"
     },
     "TargetsResponse": {
       "$ref": "#/definitions/TargetsResponse"

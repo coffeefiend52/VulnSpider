@@ -230,3 +230,26 @@ class TestModelSettings:
         llm = code_analysis._new_ollama("some-test-model")
         assert llm.temperature == 0
         assert llm.seed is not None
+
+
+class TestTruncationIsReported:
+    def _scan(self, monkeypatch, code):
+        class FakeLLM:
+            def invoke(self, prompt):
+                return json.dumps({"results": []})
+
+        monkeypatch.setattr(code_analysis, "_get_ollama", lambda model: FakeLLM())
+        return code_analysis.scan_code_for_vulnerabilities(code, model="fake")
+
+    def test_oversized_input_reports_how_much_was_analyzed(self, monkeypatch):
+        size = code_analysis._MAX_INPUT_CHARS + 500
+
+        result = self._scan(monkeypatch, "x" * size)
+
+        assert result["truncated"] == {
+            "analyzed_chars": code_analysis._MAX_INPUT_CHARS,
+            "total_chars": size,
+        }
+
+    def test_input_that_fits_has_no_truncation_key(self, monkeypatch):
+        assert "truncated" not in self._scan(monkeypatch, "<html></html>")

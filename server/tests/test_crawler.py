@@ -73,9 +73,8 @@ class TestFetchLinkedScriptsErrorSurfacing:
             },
         )
 
-        findings, errors, _candidates = crawler_module.fetch_linked_scripts(
-            soup, "https://example.com/"
-        )
+        result = crawler_module.fetch_linked_scripts(soup, "https://example.com/")
+        findings, errors = result["findings"], result["errors"]
 
         assert findings == []
         assert errors == [{"message": "timed out", "source": "/app.js"}]
@@ -87,9 +86,8 @@ class TestFetchLinkedScriptsErrorSurfacing:
         )
         _no_llm(monkeypatch)
 
-        findings, errors, _candidates = crawler_module.fetch_linked_scripts(
-            soup, "https://example.com/"
-        )
+        result = crawler_module.fetch_linked_scripts(soup, "https://example.com/")
+        findings, errors = result["findings"], result["errors"]
 
         assert findings == []
         assert errors == []
@@ -200,7 +198,7 @@ class TestScriptScanCache:
         assert calls == ["https://example.com/app.js"]
         assert first == second
         # Findings are copied per page, so tagging one can't leak into the other.
-        assert first[0][0] is not second[0][0]
+        assert first["findings"][0] is not second["findings"][0]
 
     def test_concurrent_requests_share_one_scan(self):
         cache = crawler_module.ScriptScanCache()
@@ -284,3 +282,115 @@ class TestCrawlWebsiteStream:
         }
         fetched, _events = self._run(monkeypatch, site, max_depth=1)
         assert sorted(fetched) == ["https://example.com/", "https://example.com/a"]
+
+
+class TestSkippedPagesAreReported:
+    def _crawl(self, monkeypatch, process_page, robots=None, **kwargs):
+        monkeypatch.setattr(crawler_module, "process_page", process_page)
+        monkeypatch.setattr(
+            crawler_module,
+            "fetch_robots_txt",
+            lambda base_url, headers=None: robots or {"found": False, "rules": []},
+        )
+        return list(
+            crawler_module.crawl_website_stream(
+                "https://example.com", "https://example.com", **kwargs
+            )
+        )
+
+    def test_each_kind_of_skip_is_reported_with_its_reason(self, monkeypatch):
+        links = [
+            "https://example.com/down",
+            "https://example.com/logo.png",
+            "https://example.com/away",
+            "https://example.com/buggy",
+            "https://example.com/private/x",
+        ]
+
+        def fake_process_page(url, headers=None, model=None, script_cache=None):
+            if url == "https://example.com/":
+                return {"path": "/"}, links
+            if url.endswith("/down"):
+                raise requests.ConnectionError("connection refused")
+            if url.endswith("/logo.png"):
+                raise crawler_module.SkippedPage("not_html", "Not an HTML page")
+            if url.endswith("/away"):
+                raise crawler_module.SkippedPage("off_site", "Redirected off-site")
+            raise KeyError("bug")
+
+        robots = {
+            "found": True,
+            "rules": [{"allowed": [], "disallowed": ["/private"], "user_agent": "*"}],
+        }
+        events = self._crawl(
+            monkeypatch, fake_process_page, respect_robots=True, robots=robots
+        )
+
+        skipped = {e["path"]: e for e in events if e["type"] == "skipped"}
+        assert {path: e["reason"] for path, e in skipped.items()} == {
+            "/away": "off_site",
+            "/buggy": "error",
+            "/down": "fetch_failed",
+            "/logo.png": "not_html",
+            "/private/x": "robots",
+        }
+        assert "connection refused" in skipped["/down"]["message"]
+        assert skipped["/down"]["url"] == "https://example.com/down"
+        # An unexpected error on one page doesn't end the crawl.
+        assert events[-1]["type"] == "done"
+
+    def test_done_counts_links_left_unvisited_by_the_page_limit(self, monkeypatch):
+        def fake_process_page(url, headers=None, model=None, script_cache=None):
+            return {"path": url}, [f"https://example.com/p{i}" for i in range(10)]
+
+        events = self._crawl(monkeypatch, fake_process_page, max_pages=3)
+
+        assert events[-1]["pages_not_visited"] == 8
+
+    def test_done_reports_zero_when_everything_was_visited(self, monkeypatch):
+        def fake_process_page(url, headers=None, model=None, script_cache=None):
+            return {"path": url}, []
+
+        events = self._crawl(monkeypatch, fake_process_page)
+
+        assert events[-1]["pages_not_visited"] == 0
+
+
+class TestScriptCoverageIsReported:
+    def test_script_that_cannot_be_fetched_is_an_analysis_error(self, monkeypatch):
+        def failing_get(*args, **kwargs):
+            raise requests.ConnectionError("timed out")
+
+        monkeypatch.setattr(crawler_module, "safe_get", failing_get)
+        soup = BeautifulSoup('<script src="/app.js"></script>', "html.parser")
+
+        result = crawler_module.fetch_linked_scripts(soup, "https://example.com/")
+
+        (error,) = result["errors"]
+        assert error["source"] == "/app.js"
+        assert "Could not fetch script" in error["message"]
+
+    def test_truncated_script_and_page_are_reported(self, monkeypatch):
+        truncated = {"analyzed_chars": 10, "total_chars": 99}
+        monkeypatch.setattr(
+            crawler_module,
+            "safe_get",
+            lambda url, **k: _fake_response(
+                '<script src="/app.js"></script>' if url.endswith("/") else "x"
+            ),
+        )
+        monkeypatch.setattr(
+            crawler_module,
+            "scan_code_for_vulnerabilities",
+            lambda code, content_type="html", model=None: {
+                "results": [],
+                "truncated": truncated,
+            },
+        )
+
+        page_data, _links = crawler_module.process_page("https://example.com/")
+
+        assert page_data["truncated_sources"] == [
+            {**truncated, "source": "page"},
+            {**truncated, "source": "/app.js"},
+        ]

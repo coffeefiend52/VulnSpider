@@ -203,7 +203,12 @@ class TestLogin:
 class TestPerUserData:
     def _seed_target(self, monkeypatch, client):
         def fake_crawl_website_stream(url, base_url, **kwargs):
-            yield {"certificate": None, "robots_txt": None, "type": "done"}
+            yield {
+                "certificate": None,
+                "pages_not_visited": 0,
+                "robots_txt": None,
+                "type": "done",
+            }
 
         monkeypatch.setattr(
             app_module, "crawl_website_stream", fake_crawl_website_stream

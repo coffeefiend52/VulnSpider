@@ -369,3 +369,17 @@ def test_llm_findings_on_different_lines_stay_separate(isolated_db):
     )
 
     assert len(db.list_checklist(db.list_targets(USER)[0]["id"])) == 2
+
+
+def test_scans_from_before_counts_were_tracked_report_none(tmp_path):
+    path = str(tmp_path / "old.sqlite3")
+    conn = sqlite3.connect(path)
+    conn.executescript(_PRE_ACCOUNTS_SCHEMA)
+    conn.close()
+
+    db.init_db(path)
+    owner = accounts.create_account("owner", "password123", path=path)
+    target_id = db.list_targets(owner, path=path)[0]["id"]
+
+    (scan,) = db.list_scans(target_id, path=path)
+    assert (scan["page_count"], scan["skipped_count"]) == (None, None)

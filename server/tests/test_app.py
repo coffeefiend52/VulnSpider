@@ -26,6 +26,7 @@ def _valid_page(path="/"):
         "path": path,
         "prefilter_candidates": [],
         "response_headers": [],
+        "truncated_sources": [],
     }
 
 
@@ -53,7 +54,12 @@ class TestCrawlEndpoint:
     def test_streams_page_and_done_events(self, client, monkeypatch):
         def fake_crawl_website_stream(url, base_url, **kwargs):
             yield {"page": _valid_page(), "type": "page"}
-            yield {"certificate": None, "robots_txt": None, "type": "done"}
+            yield {
+                "certificate": None,
+                "pages_not_visited": 0,
+                "robots_txt": None,
+                "type": "done",
+            }
 
         monkeypatch.setattr(
             app_module, "crawl_website_stream", fake_crawl_website_stream
@@ -145,7 +151,12 @@ class TestChecklistEndpoints:
                 }
             ]
             yield {"page": page, "type": "page"}
-            yield {"certificate": None, "robots_txt": None, "type": "done"}
+            yield {
+                "certificate": None,
+                "pages_not_visited": 0,
+                "robots_txt": None,
+                "type": "done",
+            }
 
         monkeypatch.setattr(
             app_module, "crawl_website_stream", fake_crawl_website_stream
@@ -255,3 +266,37 @@ class TestChecklistPatchValidation:
 
         assert response.status_code == 400
         assert "notes" in response.get_json()["error"]
+
+
+class TestSkippedPagesInTheStream:
+    def test_skipped_events_are_streamed_and_counted_on_the_scan(
+        self, client, monkeypatch
+    ):
+        def fake_crawl_website_stream(url, base_url, **kwargs):
+            yield {"page": _valid_page(), "type": "page"}
+            yield {
+                "message": "connection refused",
+                "path": "/down",
+                "reason": "fetch_failed",
+                "type": "skipped",
+                "url": "https://example.com/down",
+            }
+            yield {
+                "certificate": None,
+                "pages_not_visited": 4,
+                "robots_txt": None,
+                "type": "done",
+            }
+
+        monkeypatch.setattr(
+            app_module, "crawl_website_stream", fake_crawl_website_stream
+        )
+
+        events = _sse_events(client.post("/crawl", json={"url": "https://ex.com"}))
+
+        assert [e["type"] for e in events] == ["page", "skipped", "done"]
+        assert events[1]["reason"] == "fetch_failed"
+        assert events[2]["pages_not_visited"] == 4
+        target_id = client.get("/targets").get_json()["targets"][0]["id"]
+        (scan,) = client.get(f"/targets/{target_id}/scans").get_json()["scans"]
+        assert (scan["page_count"], scan["skipped_count"]) == (1, 1)

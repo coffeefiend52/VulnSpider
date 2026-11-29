@@ -176,6 +176,12 @@ export function ChecklistPage() {
                     {scan.status}
                   </Badge>
                   <Text size="sm">{new Date(scan.started_at).toLocaleString()}</Text>
+                  {scan.page_count !== null && (
+                    <Text size="xs">
+                      {scan.page_count} page{scan.page_count !== 1 ? 's' : ''} scanned
+                      {scan.skipped_count ? `, ${scan.skipped_count} skipped` : ''}
+                    </Text>
+                  )}
                   <Text c="dimmed" size="xs">
                     max {scan.options.max_pages as number} pages, depth{' '}
                     {(scan.options.max_depth as null | number) ?? 'unlimited'}

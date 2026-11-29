@@ -34,6 +34,7 @@ const samplePage = {
   path: '/',
   prefilter_candidates: [],
   response_headers: [],
+  truncated_sources: [],
 };
 
 afterEach(() => {
@@ -47,7 +48,7 @@ describe('useScan', () => {
       .mockResolvedValue(
         sseResponse(
           `data: ${JSON.stringify({ page: samplePage, type: 'page' })}\n\n` +
-            `data: ${JSON.stringify({ certificate: null, robots_txt: null, type: 'done' })}\n\n`,
+            `data: ${JSON.stringify({ certificate: null, pages_not_visited: 0, robots_txt: null, type: 'done' })}\n\n`,
         ),
       );
     vi.stubGlobal('fetch', fetchMock);
@@ -71,7 +72,7 @@ describe('useScan', () => {
       .mockResolvedValue(
         sseResponse(
           `data: ${JSON.stringify({ page: samplePage, type: 'page' })}\n\n` +
-            `data: ${JSON.stringify({ certificate, robots_txt: null, type: 'done' })}\n\n`,
+            `data: ${JSON.stringify({ certificate, pages_not_visited: 0, robots_txt: null, type: 'done' })}\n\n`,
         ),
       );
     vi.stubGlobal('fetch', fetchMock);
@@ -88,5 +89,40 @@ describe('useScan', () => {
     expect(result.current.scanData?.sites[0].path).toBe('/');
     expect(result.current.scanData?.certificate).toEqual(certificate);
     expect(result.current.loading).toBe(false);
+  });
+
+  it('collects skipped pages and keeps them even when no page succeeded', async () => {
+    const skipped = {
+      message: 'connection refused',
+      path: '/down',
+      reason: 'fetch_failed',
+      type: 'skipped',
+      url: 'https://example.com/down',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        sseResponse(
+          `data: ${JSON.stringify(skipped)}
+
+` +
+            `data: ${JSON.stringify({ certificate: null, pages_not_visited: 3, robots_txt: null, type: 'done' })}
+
+`,
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useScan());
+
+    await act(async () => {
+      await result.current.startScan('https://example.com', false, 10, '', 'qwen2.5-coder:7b');
+    });
+
+    await waitFor(() => {
+      expect(result.current.scanData?.skipped).toEqual([skipped]);
+    });
+    expect(result.current.scanData?.sites).toEqual([]);
+    expect(result.current.scanData?.pagesNotVisited).toBe(3);
   });
 });

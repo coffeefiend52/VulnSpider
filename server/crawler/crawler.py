@@ -32,7 +32,18 @@ _HTML_CONTENT_TYPES = ("application/xhtml+xml", "text/html")
 
 
 class SkippedPage(Exception):
-    """The URL fetched fine but isn't an in-scope HTML page."""
+    """The URL fetched fine but isn't an in-scope HTML page.
+
+    *reason* is one of SKIP_REASONS, reported to the client with the message.
+    """
+
+    def __init__(self, reason: str, message: str):
+        super().__init__(message)
+        self.reason = reason
+
+
+# Why a page produced no results. Must match schemas.SseSkippedEvent.
+SKIP_REASONS = ("error", "fetch_failed", "not_html", "off_site", "robots")
 
 
 def _iter_link_values(soup, extra_attrs_for=None):
@@ -107,14 +118,19 @@ def fetch_linked_scripts(
 ):
     """Fetch and scan same-domain JS files referenced by <script src>.
 
-    Returns (findings, errors, candidates). *errors* holds one entry per script
-    whose LLM scan failed, so callers can surface it instead of treating the
-    script as clean. *candidates* are pre-filter hits tagged with the script path.
+    Returns a dict of lists, each entry tagged with the script's path:
+
+    * findings: LLM findings
+    * errors: one per script that couldn't be fetched, or whose LLM scan
+      failed, so callers can surface it instead of treating it as clean
+    * candidates: pre-filter rule hits
+    * truncated: one per script only partly sent to the LLM
     """
     cache = script_cache or ScriptScanCache()
     results = []
     errors = []
     candidates = []
+    truncated = []
 
     for tag in soup.find_all("script", src=True):
         full_url = _normalize_url(urljoin(page_url, tag["src"]))
@@ -130,15 +146,23 @@ def fetch_linked_scripts(
             )
         except requests.RequestException as e:
             logger.warning("Failed to fetch linked script %s: %s", full_url, e)
+            errors.append({"message": f"Could not fetch script: {e}", "source": source})
             continue
 
         if "error" in scan:
             errors.append({"message": scan["error"], "source": source})
+        if "truncated" in scan:
+            truncated.append({**scan["truncated"], "source": source})
         # Copy: cached findings are shared across pages and must not be mutated.
         results.extend({**f, "source": source} for f in scan.get("results", []))
         candidates.extend(_candidate_dict(c, source) for c in rule_hits)
 
-    return results, errors, candidates
+    return {
+        "candidates": candidates,
+        "errors": errors,
+        "findings": results,
+        "truncated": truncated,
+    }
 
 
 def _candidate_dict(candidate, source):
@@ -164,25 +188,30 @@ def process_page(url, headers=None, model=OLLAMA_MODEL, script_cache=None):
     response.raise_for_status()
     final_url = response.url or url
     if not _same_host(final_url, url):
-        raise SkippedPage(f"redirected off-site to {final_url}")
+        raise SkippedPage("off_site", f"Redirected off-site to {final_url}")
     if not _is_html(response):
-        raise SkippedPage(f"not HTML ({response.headers.get('Content-Type')})")
+        content_type = response.headers.get("Content-Type")
+        raise SkippedPage("not_html", f"Not an HTML page ({content_type})")
 
     raw_html = response.text
     # Parse once; reuse soup for link collection and script fetching
     soup = BeautifulSoup(raw_html, "html.parser")
 
     html_scan = scan_code_for_vulnerabilities(raw_html, model=model)
-    script_findings, code_analysis_errors, script_candidates = fetch_linked_scripts(
+    scripts = fetch_linked_scripts(
         soup, final_url, headers=headers, model=model, script_cache=script_cache
     )
+    code_analysis_errors = scripts["errors"]
     if "error" in html_scan:
         code_analysis_errors.insert(
             0, {"message": html_scan["error"], "source": "page"}
         )
+    truncated_sources = scripts["truncated"]
+    if "truncated" in html_scan:
+        truncated_sources.insert(0, {**html_scan["truncated"], "source": "page"})
 
     page_data = {
-        "code_analysis": html_scan.get("results", []) + script_findings,
+        "code_analysis": html_scan.get("results", []) + scripts["findings"],
         "code_analysis_errors": code_analysis_errors,
         "cookie_analysis": analyze_cookies_from_response(response),
         "header_analysis": analyze_headers(dict(response.headers)),
@@ -200,8 +229,9 @@ def process_page(url, headers=None, model=OLLAMA_MODEL, script_cache=None):
         "prefilter_candidates": [
             _candidate_dict(c, "page") for c in run_rules(raw_html, HTML)
         ]
-        + script_candidates,
+        + scripts["candidates"],
         "response_headers": [f"{k}: {v}" for k, v in response.headers.items()],
+        "truncated_sources": truncated_sources,
     }
 
     return page_data, extract_links(soup, final_url)
@@ -243,12 +273,26 @@ def crawl_website_stream(
 
     Yields:
         {"type": "page", "page": <page_data>}   — once per completed page
-        {"type": "done", "certificate": ..., "robots_txt": ...}  — final event
+        {"type": "skipped", "url", "path", "reason", "message"}
+            — once per page that produced no results, and why (SKIP_REASONS)
+        {"type": "done", "certificate", "robots_txt", "pages_not_visited"}
+            — final event; pages_not_visited counts links left in the queue
+              when max_pages was reached
 
     Pages are fetched by a worker pool fed continuously from the frontier, so
     one slow page doesn't hold up the rest. Closing the generator (e.g. the
     client disconnected) cancels any pages not yet started.
     """
+
+    def skipped(url, reason, message):
+        return {
+            "message": message,
+            "path": urlparse(url).path or "/",
+            "reason": reason,
+            "type": "skipped",
+            "url": url,
+        }
+
     parsed_base_url = urlparse(base_url)
     start_url = _normalize_url(start_url)
     queued_urls = {start_url}
@@ -273,11 +317,7 @@ def crawl_website_stream(
     def _is_allowed(url):
         if not (respect_robots and robots_txt["found"]):
             return True
-        path = urlparse(url).path or "/"
-        if is_disallowed(path, robots_txt["rules"]):
-            logger.info("Skipping %s (disallowed by robots.txt)", url)
-            return False
-        return True
+        return not is_disallowed(urlparse(url).path or "/", robots_txt["rules"])
 
     executor = ThreadPoolExecutor(max_workers=max_workers)
     in_flight: dict[Future, tuple[str, int]] = {}
@@ -291,11 +331,14 @@ def crawl_website_stream(
                 and pages_done + len(in_flight) < max_pages
             ):
                 url, depth = frontier.popleft()
-                if _is_allowed(url):
-                    future = executor.submit(
-                        process_page, url, merged_headers, model, script_cache
-                    )
-                    in_flight[future] = (url, depth)
+                if not _is_allowed(url):
+                    logger.info("Skipping %s (disallowed by robots.txt)", url)
+                    yield skipped(url, "robots", "Disallowed by robots.txt")
+                    continue
+                future = executor.submit(
+                    process_page, url, merged_headers, model, script_cache
+                )
+                in_flight[future] = (url, depth)
             if not in_flight:
                 break
 
@@ -306,9 +349,16 @@ def crawl_website_stream(
                     page_data, links = future.result()
                 except requests.RequestException as e:
                     logger.warning("Failed to fetch %s: %s", url, e)
+                    yield skipped(url, "fetch_failed", str(e))
                     continue
                 except SkippedPage as e:
                     logger.info("Skipping %s: %s", url, e)
+                    yield skipped(url, e.reason, str(e))
+                    continue
+                except Exception as e:
+                    # A bug analysing one page shouldn't end the whole crawl.
+                    logger.exception("Error processing %s", url)
+                    yield skipped(url, "error", f"Error analysing page: {e}")
                     continue
 
                 pages_done += 1
@@ -322,4 +372,11 @@ def crawl_website_stream(
     finally:
         executor.shutdown(cancel_futures=True, wait=False)
 
-    yield {"certificate": certificate, "robots_txt": robots_txt, "type": "done"}
+    yield {
+        "certificate": certificate,
+        # Anything still queued was cut off by max_pages (the loop only
+        # stops early for that reason).
+        "pages_not_visited": len(frontier),
+        "robots_txt": robots_txt,
+        "type": "done",
+    }

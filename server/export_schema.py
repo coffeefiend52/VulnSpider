@@ -20,6 +20,7 @@ from schemas import (
     SseDoneEvent,
     SseErrorEvent,
     SsePageEvent,
+    SseSkippedEvent,
     TargetsResponse,
 )
 
@@ -35,6 +36,7 @@ _ENTRY_POINTS = {
     "SseDoneEvent": SseDoneEvent,
     "SseErrorEvent": SseErrorEvent,
     "SsePageEvent": SsePageEvent,
+    "SseSkippedEvent": SseSkippedEvent,
     "TargetsResponse": TargetsResponse,
 }
 

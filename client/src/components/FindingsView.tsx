@@ -1,5 +1,5 @@
 import { Accordion, Alert, Tabs, Text } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
+import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react';
 
 import type {
   CodeAnalysisError,
@@ -9,12 +9,17 @@ import type {
   HeaderFinding,
   PrefilterCandidate,
   Site,
+  TruncatedSource,
 } from '../types';
 
 import { CookiesPanel } from './CookiesPanel';
 import { FindingCard } from './FindingCard';
 import { HeadersPanel } from './HeadersPanel';
 import { RulesPanel } from './RulesPanel';
+
+function kb(chars: number) {
+  return `${Math.round(chars / 1024)} KB`;
+}
 
 interface FindingsViewProps {
   site: Site;
@@ -25,6 +30,7 @@ export function FindingsView({ site }: FindingsViewProps) {
   const cookieFindings: CookieFinding[] = site.cookie_analysis ?? [];
   const analysisErrors: CodeAnalysisError[] = site.code_analysis_errors ?? [];
   const ruleCandidates: PrefilterCandidate[] = site.prefilter_candidates ?? [];
+  const truncated: TruncatedSource[] = site.truncated_sources ?? [];
 
   const groupedFindings: Record<FindingTabKey, CodeFinding[]> = {
     all: site.code_analysis,
@@ -47,6 +53,23 @@ export function FindingsView({ site }: FindingsViewProps) {
           {analysisErrors.length} item{analysisErrors.length !== 1 ? 's' : ''} couldn't be scanned
           and may contain unreported vulnerabilities:{' '}
           {analysisErrors.map((e) => e.source).join(', ')}
+        </Alert>
+      )}
+      {truncated.length > 0 && (
+        <Alert
+          color="blue"
+          icon={<IconInfoCircle size={16} />}
+          mb="md"
+          title="Only partly analysed by the LLM"
+        >
+          The LLM only saw the start of{' '}
+          {truncated
+            .map(
+              (t) =>
+                `${t.source === 'page' ? 'this page' : t.source} (first ${kb(t.analyzed_chars)} of ${kb(t.total_chars)})`,
+            )
+            .join(', ')}
+          . The rule checks covered all of it.
         </Alert>
       )}
       <Tabs className="findings-tabs" defaultValue="all">

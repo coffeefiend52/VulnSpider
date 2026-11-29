@@ -18,6 +18,7 @@ surfaces as an error instead of silently reaching the client malformed.
 
 from marshmallow import Schema, fields, validate
 
+from crawler.crawler import SKIP_REASONS
 from db import CHECKLIST_STATUSES
 
 _SEVERITY = validate.OneOf(["critical", "high", "medium", "low", "info"])
@@ -76,6 +77,14 @@ class CodeAnalysisError(Schema):
     message = fields.Str(required=True)
 
 
+class TruncatedSource(Schema):
+    """Content only partly sent to the LLM (rule checks still saw all of it)."""
+
+    source = fields.Str(required=True)
+    analyzed_chars = fields.Int(required=True)
+    total_chars = fields.Int(required=True)
+
+
 class Link(Schema):
     type = fields.Str(required=True, validate=validate.OneOf(["absolute", "relative"]))
     link = fields.Str(required=True)
@@ -126,6 +135,7 @@ class Site(Schema):
     prefilter_candidates = fields.List(fields.Nested(PrefilterCandidate), required=True)
     header_analysis = fields.List(fields.Nested(HeaderFinding), required=True)
     cookie_analysis = fields.List(fields.Nested(CookieFinding), required=True)
+    truncated_sources = fields.List(fields.Nested(TruncatedSource), required=True)
 
 
 class RobotsTxtRule(Schema):
@@ -155,6 +165,18 @@ class SseDoneEvent(Schema):
         required=True,
     )
     robots_txt = fields.Nested(RobotsTxtResult, allow_none=True, required=True)
+    # Links still queued when max_pages was reached.
+    pages_not_visited = fields.Int(required=True)
+
+
+class SseSkippedEvent(Schema):
+    """A page that was found but produced no results, and why."""
+
+    type = fields.Str(required=True, validate=validate.OneOf(["skipped"]))
+    url = fields.Str(required=True)
+    path = fields.Str(required=True)
+    reason = fields.Str(required=True, validate=validate.OneOf(SKIP_REASONS))
+    message = fields.Str(required=True)
 
 
 class SseErrorEvent(Schema):
@@ -188,6 +210,9 @@ class Scan(Schema):
     status = fields.Str(
         required=True, validate=validate.OneOf(["running", "complete", "failed"])
     )
+    # None for scans recorded before these were tracked.
+    page_count = fields.Int(allow_none=True, required=True)
+    skipped_count = fields.Int(allow_none=True, required=True)
 
 
 class ChecklistItem(Schema):
@@ -228,4 +253,5 @@ SSE_EVENT_SCHEMAS = {
     "done": SseDoneEvent,
     "error": SseErrorEvent,
     "page": SsePageEvent,
+    "skipped": SseSkippedEvent,
 }
