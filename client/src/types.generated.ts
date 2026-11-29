@@ -10,7 +10,9 @@ export interface ChecklistItem {
   kind: string;
   last_seen_scan_id: number;
   notes: string;
-  page_path: string;
+  pages: string[];
+  resource: string;
+  scope: 'site' | 'script' | 'page';
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
   status: 'open' | 'confirmed' | 'false_positive' | 'fixed';
   title: string;

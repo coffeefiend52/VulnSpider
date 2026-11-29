@@ -193,7 +193,14 @@ class Scan(Schema):
 class ChecklistItem(Schema):
     fingerprint = fields.Str(required=True)
     kind = fields.Str(required=True)
-    page_path = fields.Str(required=True)
+    # "site": a response header or cookie; "script": code in a linked script
+    # (resource is its path); "page": code in a page's own HTML.
+    scope = fields.Str(
+        required=True, validate=validate.OneOf(["site", "script", "page"])
+    )
+    resource = fields.Str(required=True)
+    # Pages the item was seen on in the latest scan that saw it.
+    pages = fields.List(fields.Str(), required=True)
     title = fields.Str(required=True)
     severity = fields.Str(required=True, validate=_SEVERITY)
     status = fields.Str(

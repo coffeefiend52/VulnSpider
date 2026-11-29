@@ -2,6 +2,9 @@ import { MantineProvider } from '@mantine/core';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ChecklistItem } from '../types';
+
+import { describeLocation } from '../utils/checklistLocation';
 import { ChecklistPage } from './ChecklistPage';
 
 const target = {
@@ -17,13 +20,15 @@ const scan = {
   started_at: '2026-01-01T00:00:00+00:00',
   status: 'complete',
 };
-const item = {
+const item: ChecklistItem = {
   fingerprint: 'abc123',
   first_seen_scan_id: 1,
   kind: 'dom-sink',
   last_seen_scan_id: 1,
   notes: '',
-  page_path: '/',
+  pages: ['/'],
+  resource: 'page',
+  scope: 'page',
   severity: 'high',
   status: 'open',
   title: 'dom-innerhtml',
@@ -70,5 +75,18 @@ describe('ChecklistPage', () => {
     renderPage();
 
     expect(await screen.findByText(/No targets yet/)).toBeTruthy();
+  });
+});
+
+describe('describeLocation', () => {
+  it('describes site-wide, script and page items', () => {
+    expect(describeLocation({ ...item, pages: ['/', '/a'], scope: 'site' })).toBe(
+      'Site-wide · seen on 2 pages',
+    );
+    expect(describeLocation({ ...item, pages: ['/'], resource: '/app.js', scope: 'script' })).toBe(
+      '/app.js · loaded by 1 page',
+    );
+    expect(describeLocation({ ...item, pages: ['/login'] })).toBe('/login');
+    expect(describeLocation({ ...item, pages: ['/a', '/b', '/c'] })).toBe('3 pages');
   });
 });

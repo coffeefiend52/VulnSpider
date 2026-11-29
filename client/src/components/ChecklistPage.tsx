@@ -1,10 +1,22 @@
-import { Badge, Button, Group, Paper, Select, Stack, Text, Textarea, Title } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Group,
+  Paper,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  Title,
+  Tooltip,
+} from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 
 import type { ChecklistItem, Scan, Target } from '../types';
 
 import { API_URL, apiFetch } from '../api';
+import { describeLocation } from '../utils/checklistLocation';
 import { SeverityBadge } from './SeverityBadge';
 
 type Status = ChecklistItem['status'];
@@ -17,6 +29,20 @@ const STATUS_OPTIONS: { label: string; value: Status }[] = [
 ];
 
 const FILTER_OPTIONS = [{ label: 'All statuses', value: '' }, ...STATUS_OPTIONS];
+
+function ItemLocation({ item }: { item: ChecklistItem }) {
+  const text = (
+    <Text c="dimmed" size="xs">
+      {describeLocation(item)} · {item.kind}
+    </Text>
+  );
+  if (item.pages.length < 2) return text;
+  return (
+    <Tooltip label={item.pages.join('\n')} multiline style={{ whiteSpace: 'pre-line' }} w={320}>
+      {text}
+    </Tooltip>
+  );
+}
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await apiFetch(path);
@@ -190,9 +216,7 @@ export function ChecklistPage() {
                         {item.title}
                       </Text>
                     </Group>
-                    <Text c="dimmed" size="xs">
-                      {item.page_path} · {item.kind}
-                    </Text>
+                    <ItemLocation item={item} />
                     <Textarea
                       autosize
                       minRows={1}

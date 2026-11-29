@@ -26,8 +26,11 @@ localhost in the provided Docker setup, so don't expose it to a network.
 - Streams results to the frontend as pages are scanned, via Server-Sent
   Events.
 - Saves every scan to a local SQLite database, grouped under its target.
-  Each finding becomes a checklist item for that target. Re-scanning a target
-  updates existing items and keeps the status and notes you've recorded.
+  Each distinct issue becomes one checklist item for that target, listing the
+  pages it was seen on: a missing header is one site-wide item, and a bug in
+  a shared script or a repeated template line is one item, not one per page.
+  Re-scanning a target updates existing items and keeps the status and notes
+  you've recorded.
 - Lets you set each checklist item to `open`, `confirmed`, `false_positive`,
   or `fixed`, add notes, and export the checklist as Markdown.
 

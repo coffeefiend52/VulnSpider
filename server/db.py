@@ -2,9 +2,11 @@
 SQLite persistence for scans and the per-target checklist.
 
 Every finding from every scan is stored as an observation (rule hits and LLM
-findings side by side). The checklist is keyed per target by a fingerprint, so
-re-scanning the same target updates existing items and keeps any status or
-notes you've already recorded.
+findings side by side), with the page it was seen on. The checklist has one
+item per distinct issue on a target, keyed by a fingerprint that leaves the
+page out, so an issue seen on many pages is one item (listing those pages),
+and re-scanning the same target updates existing items and keeps any status
+or notes you've already recorded.
 
 Targets belong to an account (see accounts.py), so each user has their own
 targets, scans and checklist. Databases from before accounts existed are
@@ -86,7 +88,8 @@ CREATE TABLE IF NOT EXISTS checklist_item (
     target_id INTEGER NOT NULL REFERENCES target(id),
     fingerprint TEXT NOT NULL,
     kind TEXT NOT NULL,
-    page_path TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'page',
+    resource TEXT NOT NULL DEFAULT 'page',
     title TEXT NOT NULL,
     severity TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open',
@@ -97,7 +100,8 @@ CREATE TABLE IF NOT EXISTS checklist_item (
 );
 
 CREATE INDEX IF NOT EXISTS scan_target_id ON scan(target_id);
-CREATE INDEX IF NOT EXISTS observation_scan_id ON observation(scan_id);
+CREATE INDEX IF NOT EXISTS observation_scan_fingerprint
+    ON observation(scan_id, fingerprint);
 CREATE INDEX IF NOT EXISTS target_user_id ON target(user_id);
 CREATE INDEX IF NOT EXISTS session_user_id ON session(user_id);
 """
@@ -153,17 +157,50 @@ def _migrate_target_ownership(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys = ON")
 
 
+def _migrate_checklist_scope(conn: sqlite3.Connection) -> None:
+    """Move checklist items from one-per-page to one-per-issue.
+
+    Items used to be keyed by page, so a missing header or a bug in a shared
+    script was one item per page. Untouched items of that kind (still open,
+    no notes) are deleted: the next scan recreates each as a single item.
+    Items you've already worked on are kept, with their status and notes.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(checklist_item)")}
+    if not columns or "scope" in columns:
+        return
+    conn.executescript(
+        "BEGIN;"
+        "ALTER TABLE checklist_item ADD COLUMN scope TEXT NOT NULL DEFAULT 'page';"
+        "ALTER TABLE checklist_item "
+        "ADD COLUMN resource TEXT NOT NULL DEFAULT 'page';"
+        "UPDATE checklist_item SET resource = (SELECT o.resource FROM observation o "
+        "WHERE o.fingerprint = checklist_item.fingerprint LIMIT 1) "
+        "WHERE EXISTS (SELECT 1 FROM observation o "
+        "WHERE o.fingerprint = checklist_item.fingerprint);"
+        "UPDATE checklist_item SET scope = 'script' WHERE resource != 'page';"
+        "DELETE FROM checklist_item WHERE status = 'open' AND notes = '' "
+        "AND (kind IN ('header', 'cookie') OR scope = 'script');"
+        "ALTER TABLE checklist_item DROP COLUMN page_path;"
+        "COMMIT;"
+    )
+
+
 def init_db(path: str | None = None) -> None:
     with _connect(path) as conn:
         _migrate_target_ownership(conn)
+        _migrate_checklist_scope(conn)
         conn.executescript(_SCHEMA)
 
 
-def _fingerprint(
-    base_url: str, page_path: str, resource: str, kind: str, snippet: str
-) -> str:
+def _fingerprint(base_url: str, resource: str, kind: str, snippet: str) -> str:
+    """Identify one issue on a target, independent of which page showed it.
+
+    The page isn't part of the key: a missing header, a bug in a shared
+    script, or a line repeated by a layout template is one checklist item,
+    and the pages it was seen on are listed with it (see list_checklist).
+    """
     normalized = " ".join(snippet.split())
-    key = "\x1f".join([base_url, page_path, resource, kind, normalized])
+    key = "\x1f".join([base_url, resource, kind, normalized])
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
 
 
@@ -208,6 +245,7 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
         description,
         recommendation,
         fingerprint_key=None,
+        scope=None,
     ):
         # fingerprint_key is (kind, text) when the identity of the finding
         # isn't simply its kind and snippet (see the LLM findings below).
@@ -215,14 +253,15 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
         observations.append(
             {
                 "description": description,
-                "fingerprint": _fingerprint(
-                    base_url, path, resource, key_kind, key_text
-                ),
+                "fingerprint": _fingerprint(base_url, resource, key_kind, key_text),
                 "kind": kind,
                 "line": line,
                 "page_path": path,
                 "recommendation": recommendation,
                 "resource": resource,
+                # "site" for response-level findings; otherwise where the
+                # code lives: the page's own HTML, or a linked script.
+                "scope": scope or ("page" if resource == "page" else "script"),
                 "severity": severity,
                 "snippet": snippet,
                 "source": source,
@@ -277,6 +316,7 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
             h["severity"],
             h["description"],
             h["recommendation"],
+            scope="site",
         )
 
     for cookie in page.get("cookie_analysis", []):
@@ -291,6 +331,7 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
                 issue["severity"],
                 issue["description"],
                 issue["recommendation"],
+                scope="site",
             )
 
     return observations
@@ -348,6 +389,9 @@ def record_scan(
         )
         scan_id = cur.lastrowid
 
+        # One checklist upsert per issue, not per sighting: an issue seen on
+        # many pages keeps the worst severity any of them reported.
+        issues: dict[str, dict] = {}
         for page in pages:
             for obs in _observations_from_page(base_url, page):
                 conn.execute(
@@ -369,25 +413,32 @@ def record_scan(
                         obs["recommendation"],
                     ),
                 )
-                conn.execute(
-                    "INSERT INTO checklist_item (target_id, fingerprint, kind, "
-                    "page_path, title, severity, first_seen_scan_id, "
-                    "last_seen_scan_id) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(target_id, fingerprint) DO UPDATE SET "
-                    "title = excluded.title, severity = excluded.severity, "
-                    "last_seen_scan_id = excluded.last_seen_scan_id",
-                    (
-                        target_id,
-                        obs["fingerprint"],
-                        obs["kind"],
-                        obs["page_path"],
-                        obs["title"],
-                        obs["severity"],
-                        scan_id,
-                        scan_id,
-                    ),
-                )
+                current = issues.get(obs["fingerprint"])
+                if current is None or _SEVERITY_RANK.get(
+                    obs["severity"], 0
+                ) > _SEVERITY_RANK.get(current["severity"], 0):
+                    issues[obs["fingerprint"]] = obs
+
+        for obs in issues.values():
+            conn.execute(
+                "INSERT INTO checklist_item (target_id, fingerprint, kind, scope, "
+                "resource, title, severity, first_seen_scan_id, last_seen_scan_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(target_id, fingerprint) DO UPDATE SET "
+                "title = excluded.title, severity = excluded.severity, "
+                "last_seen_scan_id = excluded.last_seen_scan_id",
+                (
+                    target_id,
+                    obs["fingerprint"],
+                    obs["kind"],
+                    obs["scope"],
+                    obs["resource"],
+                    obs["title"],
+                    obs["severity"],
+                    scan_id,
+                    scan_id,
+                ),
+            )
     return scan_id
 
 
@@ -415,18 +466,54 @@ def list_scans(target_id: int, path: str | None = None) -> list[dict]:
 def list_checklist(
     target_id: int, path: str | None = None, status: str | None = None
 ) -> list[dict]:
+    """List a target's checklist: site-wide items, then scripts, then pages.
+
+    Each item's "pages" are the pages it was seen on in the latest scan that
+    saw it (its last_seen_scan_id).
+    """
     query = (
-        "SELECT fingerprint, kind, page_path, title, severity, status, notes, "
+        "SELECT fingerprint, kind, scope, resource, title, severity, status, notes, "
         "first_seen_scan_id, last_seen_scan_id FROM checklist_item WHERE target_id = ?"
     )
     params: list = [target_id]
     if status:
         query += " AND status = ?"
         params.append(status)
-    query += " ORDER BY page_path, kind, title"
+    query += (
+        " ORDER BY CASE scope WHEN 'site' THEN 0 WHEN 'script' THEN 1 ELSE 2 END,"
+        " resource, kind, title"
+    )
     with _connect(path) as conn:
         rows = conn.execute(query, params).fetchall()
-    return [dict(r) for r in rows]
+        sightings = conn.execute(
+            "SELECT DISTINCT c.fingerprint, o.page_path FROM checklist_item c "
+            "JOIN observation o ON o.scan_id = c.last_seen_scan_id "
+            "AND o.fingerprint = c.fingerprint "
+            "WHERE c.target_id = ? ORDER BY o.page_path",
+            (target_id,),
+        ).fetchall()
+    pages: dict[str, list[str]] = {}
+    for row in sightings:
+        pages.setdefault(row["fingerprint"], []).append(row["page_path"])
+    return [{**dict(r), "pages": pages.get(r["fingerprint"], [])} for r in rows]
+
+
+_EXPORT_MAX_PAGES = 5
+
+
+def describe_location(item: dict) -> str:
+    """Where a checklist item applies, in words, e.g. "/app.js, loaded by 3 pages"."""
+    pages = item["pages"]
+    count = f"{len(pages)} page{'' if len(pages) == 1 else 's'}"
+    if item["scope"] == "site":
+        return f"site-wide, seen on {count}"
+    if item["scope"] == "script":
+        return f"{item['resource']}, loaded by {count}"
+    if len(pages) == 1:
+        return pages[0]
+    shown = ", ".join(pages[:_EXPORT_MAX_PAGES])
+    more = len(pages) - _EXPORT_MAX_PAGES
+    return f"{count}: {shown}" + (f" and {more} more" if more > 0 else "")
 
 
 def update_checklist_item(
@@ -475,7 +562,7 @@ def export_checklist_markdown(target_id: int, path: str | None = None) -> str:
         box = "x" if item["status"] in ("confirmed", "fixed") else " "
         lines.append(
             f"- [{box}] **{item['severity'].upper()}** {item['title']} "
-            f"({item['page_path']}, {item['kind']}) — {item['status']}"
+            f"({describe_location(item)}; {item['kind']}) — {item['status']}"
         )
         if item["notes"]:
             lines.append(f"  - Notes: {item['notes']}")

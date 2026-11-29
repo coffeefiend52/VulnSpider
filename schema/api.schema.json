@@ -18,8 +18,22 @@
         "notes": {
           "type": "string"
         },
-        "page_path": {
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "resource": {
           "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "site",
+            "script",
+            "page"
+          ]
         },
         "severity": {
           "type": "string",
@@ -51,7 +65,9 @@
         "kind",
         "last_seen_scan_id",
         "notes",
-        "page_path",
+        "pages",
+        "resource",
+        "scope",
         "severity",
         "status",
         "title"
