@@ -225,6 +225,22 @@ def crawl():
     except ValidationError as err:
         return jsonify({"error": err.messages}), 400
 
+    # Check the model up front: an unknown name (or Ollama being down) would
+    # otherwise fail every page of the crawl, one LLM call at a time. This
+    # also bounds code_analysis's per-model client cache to real models.
+    try:
+        installed = _installed_models()
+    except http_client.RequestException as e:
+        logger.warning("Failed to reach Ollama API: %s", e)
+        return jsonify({"error": "Could not reach Ollama to run the scan"}), 502
+    model = _resolve_model(params["model"], installed)
+    if model is None:
+        message = f"Model '{params['model']}' isn't installed in Ollama. " + (
+            f"Installed: {', '.join(installed)}." if installed else "None are."
+        )
+        return jsonify({"error": {"model": [message]}}), 400
+    params["model"] = model
+
     options = {
         "max_depth": params["max_depth"],
         "max_pages": params["max_pages"],
@@ -282,12 +298,29 @@ def crawl():
     )
 
 
+def _installed_models() -> list[str]:
+    """Names of the models Ollama has installed. Raises RequestException."""
+    resp = http_client.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
+    resp.raise_for_status()
+    return [m["name"] for m in resp.json().get("models", [])]
+
+
+def _resolve_model(name: str, installed: list[str]) -> str | None:
+    """The installed model *name* refers to, or None.
+
+    A name without a tag means ":latest", as it does for Ollama itself.
+    """
+    name = name.strip()
+    for candidate in (name, f"{name}:latest"):
+        if candidate in installed:
+            return candidate
+    return None
+
+
 @app.route("/models", methods=["GET"])
 def list_models():
     try:
-        resp = http_client.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
-        resp.raise_for_status()
-        models = [m["name"] for m in resp.json().get("models", [])]
+        models = _installed_models()
         payload = ModelsResponse().dump({"default": OLLAMA_MODEL, "models": models})
         ModelsResponse().load(payload)
         return jsonify(payload), 200

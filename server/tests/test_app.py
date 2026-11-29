@@ -300,3 +300,81 @@ class TestSkippedPagesInTheStream:
         target_id = client.get("/targets").get_json()["targets"][0]["id"]
         (scan,) = client.get(f"/targets/{target_id}/scans").get_json()["scans"]
         assert (scan["page_count"], scan["skipped_count"]) == (1, 1)
+
+
+class TestModelValidation:
+    def _stream_model(self, client, monkeypatch, model):
+        """Start a crawl with *model*; return (response, model the crawl got)."""
+        used = []
+
+        def fake_crawl_website_stream(url, base_url, **kwargs):
+            used.append(kwargs["model"])
+            yield {
+                "certificate": None,
+                "pages_not_visited": 0,
+                "robots_txt": None,
+                "type": "done",
+            }
+
+        monkeypatch.setattr(
+            app_module, "crawl_website_stream", fake_crawl_website_stream
+        )
+        response = client.post(
+            "/crawl", json={"model": model, "url": "https://example.com"}
+        )
+        response.get_data()
+        return response, used
+
+    def test_installed_model_is_used(self, client, monkeypatch):
+        monkeypatch.setattr(
+            app_module, "_installed_models", lambda: ["llama3:8b", "qwen:latest"]
+        )
+
+        response, used = self._stream_model(client, monkeypatch, "llama3:8b")
+
+        assert response.status_code == 200
+        assert used == ["llama3:8b"]
+
+    def test_untagged_name_means_latest(self, client, monkeypatch):
+        monkeypatch.setattr(app_module, "_installed_models", lambda: ["qwen:latest"])
+
+        response, used = self._stream_model(client, monkeypatch, "qwen")
+
+        assert response.status_code == 200
+        assert used == ["qwen:latest"]
+
+    def test_unknown_model_is_rejected_before_crawling(self, client, monkeypatch):
+        monkeypatch.setattr(app_module, "_installed_models", lambda: ["llama3:8b"])
+
+        response, used = self._stream_model(client, monkeypatch, "gpt-4")
+
+        assert response.status_code == 400
+        (message,) = response.get_json()["error"]["model"]
+        assert "gpt-4" in message
+        assert "llama3:8b" in message
+        assert used == []
+
+    def test_unreachable_ollama_is_a_502_not_a_failed_crawl(self, client, monkeypatch):
+        def unreachable():
+            raise app_module.http_client.ConnectionError("refused")
+
+        monkeypatch.setattr(app_module, "_installed_models", unreachable)
+
+        response, used = self._stream_model(client, monkeypatch, "anything")
+
+        assert response.status_code == 502
+        assert "Ollama" in response.get_json()["error"]
+        assert used == []
+
+
+class TestModelsEndpoint:
+    def test_lists_installed_models_and_the_default(self, client, monkeypatch):
+        monkeypatch.setattr(app_module, "_installed_models", lambda: ["a:1", "b:2"])
+
+        response = client.get("/models")
+
+        assert response.status_code == 200
+        assert response.get_json() == {
+            "default": app_module.OLLAMA_MODEL,
+            "models": ["a:1", "b:2"],
+        }

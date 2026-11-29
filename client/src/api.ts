@@ -18,6 +18,21 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return response;
 }
 
+/**
+ * The server's "error" as text. It is either a message, or per-field messages
+ * from request validation, e.g. { model: ["Model 'x' isn't installed..."] }.
+ */
+export function describeApiError(error: unknown, fallback: string): string {
+  if (typeof error === 'string' && error) return error;
+  if (error && typeof error === 'object') {
+    const messages = Object.values(error as Record<string, unknown>).flatMap((value) =>
+      Array.isArray(value) ? value.map(String) : [String(value)],
+    );
+    if (messages.length > 0) return messages.join(' ');
+  }
+  return fallback;
+}
+
 /** The signed-in username, or null if the browser holds no valid session. */
 export async function checkSession(): Promise<null | string> {
   const response = await fetch(`${API_URL}/auth/session`, { credentials: 'include' });

@@ -11,7 +11,7 @@ import type {
   SseSkippedEvent,
 } from '../types';
 
-import { apiFetch } from '../api';
+import { apiFetch, describeApiError } from '../api';
 
 type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent | SseSkippedEvent;
 
@@ -67,8 +67,8 @@ export function useScan() {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || 'Scan failed');
+        const data = (await response.json().catch(() => ({}))) as { error?: unknown };
+        throw new Error(describeApiError(data.error, `Scan failed (${response.status})`));
       }
 
       if (!response.body) throw new Error('No response body');
