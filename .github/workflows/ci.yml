@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server (lint, format, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # Matches the server's Docker image (server/Dockerfile).
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            server/requirements.txt
+            server/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      # The same steps as `make check`.
+      - run: ruff check .
+      - run: python scripts/check_sorted.py
+      - run: black --check .
+      # Includes the check that schema/api.schema.json matches schemas.py.
+      - run: pytest
+
+  client:
+    name: Client (lint, format, types, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Matches the client's Docker build stage (client/Dockerfile).
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npx prettier --check "src/**/*.{ts,tsx,css}"
+      - run: npx tsc -b
+      # Fails if src/types.generated.ts is stale against schema/api.schema.json.
+      - run: npm run check:types
+      - run: npm test
