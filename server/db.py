@@ -40,6 +40,23 @@ CREATE TABLE IF NOT EXISTS {name} (
 );
 """
 
+_CHECKLIST_TABLE = """
+CREATE TABLE IF NOT EXISTS checklist_item (
+    target_id INTEGER NOT NULL REFERENCES target(id),
+    fingerprint TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'page',
+    resource TEXT NOT NULL DEFAULT 'page',
+    title TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    notes TEXT NOT NULL DEFAULT '',
+    first_seen_scan_id INTEGER NOT NULL REFERENCES scan(id),
+    last_seen_scan_id INTEGER NOT NULL REFERENCES scan(id),
+    PRIMARY KEY (target_id, fingerprint)
+);
+"""
+
 _SCHEMA = (
     """
 CREATE TABLE IF NOT EXISTS account (
@@ -86,20 +103,9 @@ CREATE TABLE IF NOT EXISTS observation (
     recommendation TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS checklist_item (
-    target_id INTEGER NOT NULL REFERENCES target(id),
-    fingerprint TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    scope TEXT NOT NULL DEFAULT 'page',
-    resource TEXT NOT NULL DEFAULT 'page',
-    title TEXT NOT NULL,
-    severity TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open',
-    notes TEXT NOT NULL DEFAULT '',
-    first_seen_scan_id INTEGER NOT NULL REFERENCES scan(id),
-    last_seen_scan_id INTEGER NOT NULL REFERENCES scan(id),
-    PRIMARY KEY (target_id, fingerprint)
-);
+"""
+    + _CHECKLIST_TABLE
+    + """
 
 CREATE INDEX IF NOT EXISTS scan_target_id ON scan(target_id);
 CREATE INDEX IF NOT EXISTS observation_scan_fingerprint
@@ -159,32 +165,106 @@ def _migrate_target_ownership(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys = ON")
 
 
-def _migrate_checklist_scope(conn: sqlite3.Connection) -> None:
-    """Move checklist items from one-per-page to one-per-issue.
+# When old items merge into one, the status kept is the first of these any of
+# them has: a confirmed issue on one page outweighs "fixed" on another.
+_STATUS_MERGE_ORDER = ("confirmed", "fixed", "false_positive", "open")
 
-    Items used to be keyed by page, so a missing header or a bug in a shared
-    script was one item per page. Untouched items of that kind (still open,
-    no notes) are deleted: the next scan recreates each as a single item.
-    Items you've already worked on are kept, with their status and notes.
+
+def _observation_identity(base_url: str, obs) -> tuple[str, str, str]:
+    """(fingerprint, scope, resource) of a stored observation, as it would be
+    identified today; mirrors _observations_from_page."""
+    if obs["source"] == "llm":
+        key_kind, key_text = "llm", _llm_anchor(obs["snippet"])
+    else:
+        key_kind, key_text = obs["kind"], obs["snippet"]
+    if obs["source"] == "rule" and obs["kind"] in ("header", "cookie"):
+        scope = "site"
+    else:
+        scope = "page" if obs["resource"] == "page" else "script"
+    fingerprint = _fingerprint(base_url, obs["resource"], key_kind, key_text)
+    return fingerprint, scope, obs["resource"]
+
+
+def _merge_items(items: list[dict]) -> dict:
+    worst = max(items, key=lambda i: _SEVERITY_RANK.get(i["severity"], 0))
+    statuses = {i["status"] for i in items}
+    notes = []
+    for item in items:
+        if item["notes"] and item["notes"] not in notes:
+            notes.append(item["notes"])
+    return {
+        **worst,
+        "first_seen_scan_id": min(i["first_seen_scan_id"] for i in items),
+        "last_seen_scan_id": max(i["last_seen_scan_id"] for i in items),
+        "notes": "\n\n".join(notes),
+        "status": next(
+            (s for s in _STATUS_MERGE_ORDER if s in statuses), worst["status"]
+        ),
+    }
+
+
+def _migrate_checklist_scope(conn: sqlite3.Connection) -> None:
+    """Convert checklist items from one-per-page to one-per-issue.
+
+    Items used to be keyed by page (and LLM items by the model's wording), so
+    one issue could be many items. Every stored observation is re-identified
+    with today's fingerprint, and the old items it belonged to are merged
+    into one, keeping the strongest status, all notes, and the worst
+    severity. Nothing is deleted, so targets that can no longer be rescanned
+    (e.g. short-lived lab machines) keep their whole checklist.
     """
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(checklist_item)")}
     if not columns or "scope" in columns:
         return
-    conn.executescript(
-        "BEGIN;"
-        "ALTER TABLE checklist_item ADD COLUMN scope TEXT NOT NULL DEFAULT 'page';"
-        "ALTER TABLE checklist_item "
-        "ADD COLUMN resource TEXT NOT NULL DEFAULT 'page';"
-        "UPDATE checklist_item SET resource = (SELECT o.resource FROM observation o "
-        "WHERE o.fingerprint = checklist_item.fingerprint LIMIT 1) "
-        "WHERE EXISTS (SELECT 1 FROM observation o "
-        "WHERE o.fingerprint = checklist_item.fingerprint);"
-        "UPDATE checklist_item SET scope = 'script' WHERE resource != 'page';"
-        "DELETE FROM checklist_item WHERE status = 'open' AND notes = '' "
-        "AND (kind IN ('header', 'cookie') OR scope = 'script');"
-        "ALTER TABLE checklist_item DROP COLUMN page_path;"
-        "COMMIT;"
-    )
+
+    # Old (target, fingerprint) -> new identity, from the observations.
+    identity: dict[tuple[int, str], tuple[str, str, str]] = {}
+    observations = conn.execute(
+        "SELECT o.id, o.fingerprint, o.source, o.resource, o.kind, o.snippet, "
+        "s.target_id, t.base_url FROM observation o "
+        "JOIN scan s ON s.id = o.scan_id JOIN target t ON t.id = s.target_id"
+    ).fetchall()
+    for obs in observations:
+        new = _observation_identity(obs["base_url"], obs)
+        identity[(obs["target_id"], obs["fingerprint"])] = new
+        conn.execute(
+            "UPDATE observation SET fingerprint = ? WHERE id = ?", (new[0], obs["id"])
+        )
+
+    groups: dict[tuple[int, str], list[dict]] = {}
+    for row in conn.execute("SELECT * FROM checklist_item").fetchall():
+        item = dict(row)
+        # An item with no observations can't be re-identified; keep it as is.
+        fingerprint, scope, resource = identity.get(
+            (item["target_id"], item["fingerprint"]),
+            (item["fingerprint"], "page", "page"),
+        )
+        item.update(fingerprint=fingerprint, resource=resource, scope=scope)
+        groups.setdefault((item["target_id"], fingerprint), []).append(item)
+
+    conn.execute("DROP TABLE checklist_item")
+    conn.execute(_CHECKLIST_TABLE)
+    for items in groups.values():
+        merged = _merge_items(items)
+        conn.execute(
+            "INSERT INTO checklist_item (target_id, fingerprint, kind, scope, "
+            "resource, title, severity, status, notes, first_seen_scan_id, "
+            "last_seen_scan_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                merged["target_id"],
+                merged["fingerprint"],
+                merged["kind"],
+                merged["scope"],
+                merged["resource"],
+                merged["title"],
+                merged["severity"],
+                merged["status"],
+                merged["notes"],
+                merged["first_seen_scan_id"],
+                merged["last_seen_scan_id"],
+            ),
+        )
+    conn.commit()
 
 
 def _migrate_scan_counts(conn: sqlite3.Connection) -> None:

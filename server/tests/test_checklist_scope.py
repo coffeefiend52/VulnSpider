@@ -254,48 +254,116 @@ CREATE TABLE checklist_item (
 );
 INSERT INTO target VALUES (1, NULL, 'https://old.example', 'x');
 INSERT INTO scan VALUES (1, 1, 'a', 'b', '{}', 'complete');
+INSERT INTO scan VALUES (2, 1, 'c', 'd', '{}', 'complete');
 """
 
+_CSP = "Content-Security-Policy: missing"
+_SINK = "el.innerHTML = x;"
 _OLD_ITEMS = [
-    # fingerprint, kind, page_path, resource, status, notes
-    ("hdr-a", "header", "/a", "page", "open", ""),
-    ("hdr-b", "header", "/b", "page", "confirmed", ""),
-    ("js-a", "dom-sink", "/a", "/app.js", "open", ""),
-    ("js-b", "dom-sink", "/b", "/app.js", "open", "looked at this"),
-    ("html-a", "dom-sink", "/a", "page", "open", ""),
-]
+    # old fingerprint, source, kind, page, resource, snippet, severity,
+    # status, notes, scan — one row per old per-page item, plus its sighting
+    ("hdr-a", "rule", "header", "/a", "page", _CSP, "high", "open", "", 1),
+    ("hdr-b", "rule", "header", "/b", "page", _CSP, "high", "confirmed", "", 2),
+    ("js-a", "rule", "dom-sink", "/a", "/app.js", _SINK, "high", "open", "", 1),
+    ("js-b", "rule", "dom-sink", "/b", "/app.js", _SINK, "high", "open", "seen", 1),
+    ("html-a", "rule", "dom-sink", "/a", "page", "p.innerHTML = y;", "high",
+     "open", "", 1),
+    # Two runs of the model quoting the same line differently (see #3).
+    ("llm-1", "llm", "form", "/", "page", '<input type="password">', "low",
+     "fixed", "", 1),
+    ("llm-2", "llm", "script:in-element", "/", "page",
+     '<input type="password">\n<button>Go</button>', "medium", "open", "", 2),
+]  # fmt: skip
 
 
-def test_per_page_checklist_is_migrated(tmp_path):
+def _old_database(tmp_path):
     path = str(tmp_path / "old.sqlite3")
     conn = sqlite3.connect(path)
     conn.executescript(_PER_PAGE_SCHEMA)
-    for fingerprint, kind, page, resource, status, notes in _OLD_ITEMS:
+    for (
+        fingerprint,
+        source,
+        kind,
+        page,
+        resource,
+        snippet,
+        severity,
+        status,
+        notes,
+        scan,
+    ) in _OLD_ITEMS:
         conn.execute(
             "INSERT INTO observation (scan_id, fingerprint, source, page_path, "
             "resource, kind, title, snippet, severity, description, "
-            "recommendation) VALUES (1, ?, 'rule', ?, ?, ?, 't', 's', 'high', "
-            "'d', 'r')",
-            (fingerprint, page, resource, kind),
+            "recommendation) VALUES (?, ?, ?, ?, ?, ?, 't', ?, ?, 'd', 'r')",
+            (scan, fingerprint, source, page, resource, kind, snippet, severity),
         )
         conn.execute(
             "INSERT INTO checklist_item (target_id, fingerprint, kind, page_path, "
             "title, severity, status, notes, first_seen_scan_id, "
-            "last_seen_scan_id) VALUES (1, ?, ?, ?, 't', 'high', ?, ?, 1, 1)",
-            (fingerprint, kind, page, status, notes),
-        )
+            "last_seen_scan_id) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (fingerprint, kind, page, f"title {fingerprint}", severity, status,
+             notes, scan, scan),
+        )  # fmt: skip
     conn.commit()
     conn.close()
+    return path
+
+
+def test_per_page_checklist_is_converted_without_losing_anything(tmp_path):
+    path = _old_database(tmp_path)
 
     db.init_db(path)
     db.init_db(path)  # a second start must be a no-op
 
-    items = {i["fingerprint"]: i for i in db.list_checklist(1, path=path)}
-    # Untouched per-page header/script items are dropped (the next scan
-    # recreates them as one item each); worked-on ones and page-HTML ones stay.
-    assert set(items) == {"hdr-b", "js-b", "html-a"}
-    assert items["js-b"]["scope"] == "script"
-    assert items["js-b"]["resource"] == "/app.js"
-    assert items["js-b"]["notes"] == "looked at this"
-    assert items["hdr-b"]["pages"] == ["/b"]
-    assert items["html-a"]["scope"] == "page"
+    items = db.list_checklist(1, path=path)
+    by_scope = {}
+    for item in items:
+        by_scope.setdefault(item["scope"], []).append(item)
+
+    # The CSP item seen on /a and /b becomes one site-wide item, keeping the
+    # "confirmed" status that one of them had.
+    (site,) = by_scope["site"]
+    assert site["status"] == "confirmed"
+    assert site["first_seen_scan_id"] == 1
+    assert site["last_seen_scan_id"] == 2
+
+    # The bug in /app.js becomes one script item, keeping its notes.
+    (script,) = by_scope["script"]
+    assert script["resource"] == "/app.js"
+    assert script["notes"] == "seen"
+
+    # Page-HTML findings stay, and the two LLM wordings of one issue merge,
+    # keeping the worse severity and the more decisive status.
+    pages = {i["title"]: i for i in by_scope["page"]}
+    assert set(pages) == {"title html-a", "title llm-2"}
+    assert pages["title llm-2"]["severity"] == "medium"
+    assert pages["title llm-2"]["status"] == "fixed"
+
+
+def test_converted_items_match_what_a_new_scan_produces(tmp_path):
+    path = _old_database(tmp_path)
+    db.init_db(path)
+    owner = accounts.create_account("owner", "password123", path=path)
+    before = {i["fingerprint"]: i for i in db.list_checklist(1, path=path)}
+
+    # Rescanning the same findings must update the converted items, not add
+    # new ones alongside them.
+    db.record_scan(
+        owner,
+        "https://old.example",
+        OPTIONS,
+        [
+            _page("/a", candidates=[_candidate(_SINK, source="/app.js")]),
+            _page("/a", headers=[_missing_csp()]),
+        ],
+        "complete",
+        path=path,
+    )
+
+    after = {i["fingerprint"]: i for i in db.list_checklist(1, path=path)}
+    assert set(after) == set(before)
+    assert (
+        after[next(f for f, i in before.items() if i["scope"] == "site")]["status"]
+        == "confirmed"
+    )
