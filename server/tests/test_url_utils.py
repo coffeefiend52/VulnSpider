@@ -1,9 +1,13 @@
+import ipaddress
 import socket
-from types import SimpleNamespace
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import requests
 
+from crawler import url_utils
+from crawler.ssl_utils import get_ssl_certificate
 from crawler.url_utils import _is_ssrf_safe, categorize_url, safe_get
 
 
@@ -92,24 +96,170 @@ class TestIsSsrfSafeSharedAddressSpace:
         assert _is_ssrf_safe(None) is False
 
 
-class TestSafeGet:
-    def test_first_request_is_checked_not_just_redirects(self, monkeypatch):
-        # DNS rebinding: the host was public when the crawl was submitted, but
-        # now resolves to loopback. safe_get must refuse before sending.
-        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("127.0.0.1"))
-        sent = []
-        monkeypatch.setattr(requests, "get", lambda *a, **k: sent.append(a))
+class _RecordingHandler(BaseHTTPRequestHandler):
+    """Serves a few fixed routes and records every request it receives."""
 
-        with pytest.raises(requests.ConnectionError):
-            safe_get("http://rebound.example/")
-        assert sent == []
+    routes = {
+        "/": (200, {}, b"ok"),
+        "/to-file": (302, {"Location": "file:///etc/passwd"}, b""),
+        "/to-private": (302, {"Location": "http://10.0.0.1/"}, b""),
+    }
 
-    def test_redirect_to_disallowed_scheme_is_blocked(self, monkeypatch):
-        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("8.8.8.8"))
-        redirect = SimpleNamespace(
-            headers={"Location": "file:///etc/passwd"}, is_redirect=True
-        )
-        monkeypatch.setattr(requests, "get", lambda *a, **k: redirect)
+    def do_GET(self):
+        self.server.received.append((self.path, self.headers.get("Host")))
+        status, headers, body = self.routes.get(self.path, (404, {}, b""))
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def local_server():
+    """A real HTTP server on 127.0.0.1, standing in for an internal service."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingHandler)
+    server.received = []
+    thread = threading.Thread(daemon=True, target=server.serve_forever)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+_real_getaddrinfo = socket.getaddrinfo
+
+
+def _scripted_resolver(monkeypatch, answers):
+    """Make hostname lookups return *answers* in turn (last one repeats).
+
+    IP literals still resolve normally, since urllib3 resolves the pinned
+    address too. Returns the list of hostnames looked up.
+    """
+    lookups = []
+
+    def fake(host, port, *args, **kwargs):
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            lookups.append(host)
+            ip = answers[min(len(lookups), len(answers)) - 1]
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+        return _real_getaddrinfo(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
+    return lookups
+
+
+def _allow_loopback_as_public(monkeypatch):
+    """Let 127.0.0.1 pass the check, so the local server can play a public site."""
+    real = url_utils._is_public_ip
+    monkeypatch.setattr(
+        url_utils,
+        "_is_public_ip",
+        lambda ip: ip == ipaddress.ip_address("127.0.0.1") or real(ip),
+    )
+
+
+class TestSafeGetPinning:
+    def test_rebinding_between_check_and_connect_is_blocked(
+        self, monkeypatch, local_server
+    ):
+        # The attack: the name is public when the crawl is submitted (the
+        # up-front check), then re-pointed at loopback for the real request.
+        lookups = _scripted_resolver(monkeypatch, ["93.184.216.34", "127.0.0.1"])
+        port = local_server.server_address[1]
+        url = f"http://rebind.test:{port}/"
+
+        assert _is_ssrf_safe("rebind.test")
+        with pytest.raises(requests.ConnectionError, match="public address"):
+            safe_get(url)
+
+        assert local_server.received == []
+        assert lookups == ["rebind.test", "rebind.test"]
+
+    def test_connection_goes_to_the_address_that_was_checked(
+        self, monkeypatch, local_server
+    ):
+        # Every lookup after the first says 10.0.0.1. If anything resolved
+        # the name again after the check, the request would go there (or be
+        # refused); it reaching the local server proves the vetted IP is used.
+        _allow_loopback_as_public(monkeypatch)
+        lookups = _scripted_resolver(monkeypatch, ["127.0.0.1", "10.0.0.1"])
+        port = local_server.server_address[1]
+
+        response = safe_get(f"http://site.test:{port}/")
+
+        assert response.status_code == 200
+        assert response.text == "ok"
+        assert lookups == ["site.test"]
+        # The real hostname is still what's sent in Host.
+        assert local_server.received == [("/", f"site.test:{port}")]
+
+    def test_redirect_to_a_private_address_is_blocked(self, monkeypatch, local_server):
+        _allow_loopback_as_public(monkeypatch)
+        _scripted_resolver(monkeypatch, ["127.0.0.1"])
+        port = local_server.server_address[1]
+
+        with pytest.raises(requests.ConnectionError, match="public address"):
+            safe_get(f"http://site.test:{port}/to-private")
+
+        assert [path for path, _host in local_server.received] == ["/to-private"]
+
+    def test_redirect_to_disallowed_scheme_is_blocked(self, monkeypatch, local_server):
+        _allow_loopback_as_public(monkeypatch)
+        _scripted_resolver(monkeypatch, ["127.0.0.1"])
+        port = local_server.server_address[1]
 
         with pytest.raises(requests.exceptions.InvalidURL):
-            safe_get("http://example.com/")
+            safe_get(f"http://site.test:{port}/to-file")
+
+    def test_direct_request_to_loopback_is_blocked(self, local_server):
+        port = local_server.server_address[1]
+
+        with pytest.raises(requests.ConnectionError):
+            safe_get(f"http://127.0.0.1:{port}/")
+
+        assert local_server.received == []
+
+    def test_environment_proxies_are_ignored(self, monkeypatch, local_server):
+        # A proxy would receive the connection instead of the target, so the
+        # pinned check couldn't vouch for the destination.
+        monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+        _allow_loopback_as_public(monkeypatch)
+        _scripted_resolver(monkeypatch, ["127.0.0.1"])
+        port = local_server.server_address[1]
+
+        assert safe_get(f"http://site.test:{port}/").status_code == 200
+
+
+class TestCertificateFetchPinning:
+    def test_certificate_is_not_fetched_from_a_private_address(self, monkeypatch):
+        _scripted_resolver(monkeypatch, ["10.0.0.1"])
+        connected = []
+        monkeypatch.setattr(
+            socket, "create_connection", lambda *a, **k: connected.append(a)
+        )
+
+        result = get_ssl_certificate("internal.test")
+
+        assert result["error"] == "disallowed_address"
+        assert connected == []
+
+    def test_certificate_fetch_connects_to_the_vetted_address(self, monkeypatch):
+        _scripted_resolver(monkeypatch, ["93.184.216.34", "10.0.0.1"])
+        connected = []
+
+        def fake_create_connection(address, timeout=None):
+            connected.append(address)
+            raise ConnectionRefusedError
+
+        monkeypatch.setattr(socket, "create_connection", fake_create_connection)
+
+        get_ssl_certificate("site.test")
+
+        assert connected == [("93.184.216.34", 443)]

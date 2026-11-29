@@ -3,6 +3,10 @@ import socket
 import ssl
 from datetime import UTC, datetime
 
+import certifi
+
+from crawler.url_utils import resolve_public_address
+
 logger = logging.getLogger(__name__)
 
 # strptime format used by ssl.getpeercert() for notBefore / notAfter
@@ -65,10 +69,26 @@ def _analyze_certificate(cert: dict) -> dict:
 
 
 def get_ssl_certificate(hostname, port=443):
-    """Retrieve and analyse SSL certificate info for an HTTPS host."""
+    """Retrieve and analyse SSL certificate info for an HTTPS host.
+
+    Connects to an address vetted by resolve_public_address, the same way the
+    crawler's HTTP requests do, so DNS rebinding can't point this at an
+    internal TLS service. The certificate is still checked against *hostname*.
+    """
+    address = resolve_public_address(hostname)
+    if address is None:
+        logger.warning("Not fetching certificate for %s: no public address", hostname)
+        return {
+            "detail": f"{hostname} does not resolve to a public address",
+            "error": "disallowed_address",
+            "issues": [],
+        }
     try:
-        ctx = ssl.create_default_context()
-        with socket.create_connection((hostname, port), timeout=5) as sock:
+        # Same CA bundle requests uses for the crawl itself, so this check
+        # agrees with it. The OS store can lack CAs (seen on Windows), which
+        # made every HTTPS site report "verification failed".
+        ctx = ssl.create_default_context(cafile=certifi.where())
+        with socket.create_connection((address, port), timeout=5) as sock:
             with ctx.wrap_socket(sock, server_hostname=hostname) as ssock:
                 cert = ssock.getpeercert()
         return _analyze_certificate(cert)

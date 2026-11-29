@@ -1,7 +1,11 @@
 beautifulsoup4==4.14.3
+# Imported directly by crawler/ssl_utils.py (CA bundle for the cert check).
+certifi==2026.07.22
 flask==3.1.3
 flask-cors==6.0.2
 gunicorn==23.0.0
 requests==2.33.1
+# Pinned: crawler/url_utils.py hooks urllib3's connection class to pin IPs.
+urllib3==2.7.0
 langchain-ollama==0.3.3
 marshmallow==3.21.3

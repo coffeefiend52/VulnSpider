@@ -1,58 +1,161 @@
+"""
+SSRF-safe HTTP fetching for the crawler.
+
+Every outbound connection is pinned: the hostname is resolved once, at the
+moment the socket is opened, every address it resolves to must be public, and
+the socket is connected to that vetted address. Nothing resolves the name a
+second time, so a site can't pass the check with a public address and then
+have the actual connection land on 127.0.0.1 or the LAN (DNS rebinding).
+TLS still verifies the certificate against, and sends SNI for, the real
+hostname, so HTTPS works unchanged.
+"""
+
 import ipaddress
 import socket
 from urllib.parse import urljoin, urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.exceptions import NewConnectionError
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    # is_global rejects private, loopback, link-local and reserved ranges,
+    # plus shared address space such as 100.64.0.0/10 (carrier-grade NAT,
+    # some cloud internals). Multicast can still count as global, so it's
+    # rejected separately.
+    return ip.is_global and not ip.is_multicast
+
+
+def resolve_public_address(hostname: str | None) -> str | None:
+    """Resolve *hostname* and return an address to connect to, or None.
+
+    None if it doesn't resolve, or if *any* address it resolves to isn't
+    public: a name that mixes public and private answers lets the attacker
+    pick which one gets used, so it's refused outright.
+    """
+    if not hostname:
+        return None
+    try:
+        results = socket.getaddrinfo(hostname, None)
+    except (socket.gaierror, UnicodeError):
+        return None
+    addresses = []
+    for result in results:
+        # Strip any IPv6 zone id ("fe80::1%eth0") before parsing.
+        address = result[4][0].split("%", 1)[0]
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return None
+        if not _is_public_ip(ip):
+            return None
+        addresses.append(address)
+    return addresses[0] if addresses else None
 
 
 def _is_ssrf_safe(hostname: str | None) -> bool:
-    """Return False if the hostname resolves to any non-public address."""
-    if not hostname:
-        return False
-    try:
-        addresses = {r[4][0] for r in socket.getaddrinfo(hostname, None)}
-    except (socket.gaierror, UnicodeError):
-        return False
-    for addr in addresses:
+    """Return False if the hostname resolves to any non-public address.
+
+    A fast pre-check (used to reject a crawl request up front); the binding
+    check is the one made when each connection is opened.
+    """
+    return resolve_public_address(hostname) is not None
+
+
+class _PinnedConnectionMixin:
+    """Resolve and vet the host when the socket is opened, and connect to it.
+
+    urllib3 connects to ``_dns_host`` but uses ``host`` for the Host header,
+    TLS SNI and certificate matching, so only the former is swapped for the
+    vetted IP, and only for the duration of the connect.
+    """
+
+    def _new_conn(self):
+        address = resolve_public_address(self._dns_host)
+        if address is None:
+            raise NewConnectionError(
+                self,
+                f"Connection to {self.host} blocked: it does not resolve "
+                "to a public address",
+            )
+        hostname = self._dns_host
+        self._dns_host = address
         try:
-            # Strip any IPv6 zone id ("fe80::1%eth0") before parsing.
-            ip = ipaddress.ip_address(addr.split("%", 1)[0])
-        except ValueError:
-            return False
-        # is_global rejects everything the old private/loopback/link-local/
-        # reserved/multicast checks did, plus shared address space such as
-        # 100.64.0.0/10 (carrier-grade NAT, some cloud internals).
-        if ip.is_multicast or not ip.is_global:
-            return False
-    return bool(addresses)
+            return super()._new_conn()
+        finally:
+            self._dns_host = hostname
 
 
-def _check_url(url: str) -> None:
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise requests.exceptions.InvalidURL(
-            f"Request to disallowed scheme blocked: {parsed.scheme}"
-        )
-    if not _is_ssrf_safe(parsed.hostname):
-        raise requests.exceptions.ConnectionError(
-            f"Request to disallowed address blocked: {url}"
-        )
+class _PinnedHTTPConnection(_PinnedConnectionMixin, HTTPConnection):
+    pass
+
+
+class _PinnedHTTPSConnection(_PinnedConnectionMixin, HTTPSConnection):
+    pass
+
+
+class _PinnedHTTPConnectionPool(HTTPConnectionPool):
+    ConnectionCls = _PinnedHTTPConnection
+
+
+class _PinnedHTTPSConnectionPool(HTTPSConnectionPool):
+    ConnectionCls = _PinnedHTTPSConnection
+
+
+class PinnedAdapter(HTTPAdapter):
+    """A requests adapter whose every connection goes through the pinning above."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            "http": _PinnedHTTPConnectionPool,
+            "https": _PinnedHTTPSConnectionPool,
+        }
+
+    def proxy_manager_for(self, proxy, **proxy_kwargs):
+        # A proxy would make the connection to the proxy, not the target, so
+        # pinning couldn't vouch for where the request really goes.
+        raise requests.exceptions.InvalidURL("Proxies are not supported")
+
+
+# Shared by all crawls: urllib3's pool manager is thread-safe, and sharing
+# it keeps connections to a site alive between requests.
+_ADAPTER = PinnedAdapter()
+
+
+def _new_session() -> requests.Session:
+    session = requests.Session()
+    # Don't pick up HTTP(S)_PROXY or .netrc from the environment: proxies
+    # defeat pinning (see above), and .netrc could send your credentials to
+    # whatever site is being scanned.
+    session.trust_env = False
+    session.mount("http://", _ADAPTER)
+    session.mount("https://", _ADAPTER)
+    return session
 
 
 def safe_get(url, headers=None, max_redirects=10, timeout=10):
     """
-    Drop-in replacement for requests.get() that validates every hop, the
-    first request included, against SSRF rules before sending it.
+    Drop-in replacement for requests.get() that can only reach public
+    addresses, on every hop, redirects included.
 
-    Checking the first hop too (not just redirects) means a hostname that
-    resolved to a public address when the crawl was submitted, but has since
-    been re-pointed at an internal one (DNS rebinding), is refused. A small
-    window remains between this check and requests' own resolution; closing
-    it fully means connecting to the vetted IP directly.
+    Redirects are followed here rather than by requests, so each Location's
+    scheme is checked before following it. The address check itself happens
+    in PinnedAdapter, when each connection is opened.
     """
+    # A fresh session per call, so cookies set by one scanned site (or one
+    # user's crawl) never ride along on another's requests.
+    session = _new_session()
     for _ in range(max_redirects + 1):
-        _check_url(url)
-        response = requests.get(
+        scheme = urlparse(url).scheme
+        if scheme not in ("http", "https"):
+            raise requests.exceptions.InvalidURL(
+                f"Request to disallowed scheme blocked: {scheme}"
+            )
+        response = session.get(
             url, allow_redirects=False, headers=headers, timeout=timeout
         )
         if not response.is_redirect:
