@@ -1,6 +1,7 @@
 import base64
 import logging
 import threading
+import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict
@@ -13,15 +14,19 @@ from analysis.code_analysis import OLLAMA_MODEL, scan_code_for_vulnerabilities
 from analysis.cookie_analysis import analyze_cookies_from_response
 from analysis.header_analysis import analyze_headers
 from analysis.prefilter_rules import HTML, JS, run_rules
-from crawler.robots_utils import fetch_robots_txt, is_disallowed
+from crawler.robots_utils import USER_AGENT_TOKEN, fetch_robots_txt, is_allowed
 from crawler.ssl_utils import get_ssl_certificate
 from crawler.url_utils import categorize_url, safe_get
 
 logger = logging.getLogger(__name__)
 
 _DEFAULT_HEADERS = {
-    "User-Agent": "ai-web-crawler-security/1.0 (security scanner)",
+    "User-Agent": f"{USER_AGENT_TOKEN}/1.0 (security scanner)",
 }
+
+# Crawl-delay is honoured up to this many seconds; a larger value would stall
+# a scan for hours, so it's capped (and the cap is logged).
+_MAX_CRAWL_DELAY = 30.0
 
 _LINK_ATTRS = ("href", "routerlink", "routerLink", "ng-href", "data-href", "data-url")
 _ROUTER_TO_TAGS = {"router-link", "link", "navlink"}
@@ -106,15 +111,46 @@ class ScriptScanCache:
         return future.result()
 
 
-def _scan_script(url, headers, model):
-    response = safe_get(url, headers=headers, timeout=10)
+class RequestThrottle:
+    """Space requests to the target at least *interval* seconds apart.
+
+    Thread-safe: each caller reserves the next free slot, so the gap holds
+    across all of a crawl's workers. An interval of 0 never waits.
+    """
+
+    def __init__(self, interval: float = 0.0):
+        self.interval = interval
+        self._lock = threading.Lock()
+        self._next = 0.0
+
+    def wait(self) -> None:
+        if not self.interval:
+            return
+        with self._lock:
+            now = time.monotonic()
+            start = max(now, self._next)
+            self._next = start + self.interval
+        if start > now:
+            time.sleep(start - now)
+
+
+_NO_THROTTLE = RequestThrottle()
+
+
+def _throttled_get(url, headers, throttle):
+    (throttle or _NO_THROTTLE).wait()
+    return safe_get(url, headers=headers, timeout=10)
+
+
+def _scan_script(url, headers, model, throttle=None):
+    response = _throttled_get(url, headers, throttle)
     response.raise_for_status()
     scan = scan_code_for_vulnerabilities(response.text, content_type="js", model=model)
     return scan, run_rules(response.text, JS)
 
 
 def fetch_linked_scripts(
-    soup, page_url, headers=None, model=OLLAMA_MODEL, script_cache=None
+    soup, page_url, headers=None, model=OLLAMA_MODEL, script_cache=None, throttle=None
 ):
     """Fetch and scan same-domain JS files referenced by <script src>.
 
@@ -142,7 +178,7 @@ def fetch_linked_scripts(
 
         try:
             scan, rule_hits = cache.get(
-                full_url, lambda u=full_url: _scan_script(u, headers, model)
+                full_url, lambda u=full_url: _scan_script(u, headers, model, throttle)
             )
         except requests.RequestException as e:
             logger.warning("Failed to fetch linked script %s: %s", full_url, e)
@@ -177,14 +213,16 @@ def _is_html(response) -> bool:
     )
 
 
-def process_page(url, headers=None, model=OLLAMA_MODEL, script_cache=None):
+def process_page(
+    url, headers=None, model=OLLAMA_MODEL, script_cache=None, throttle=None
+):
     """Fetch and analyse one page.
 
     Returns (page_data, links): *links* are the same-host URLs found on the
     page, resolved against the page's final URL, for the crawler to follow.
     Raises SkippedPage if the response isn't HTML or redirected off-site.
     """
-    response = safe_get(url, headers=headers, timeout=10)
+    response = _throttled_get(url, headers, throttle)
     response.raise_for_status()
     final_url = response.url or url
     if not _same_host(final_url, url):
@@ -199,7 +237,12 @@ def process_page(url, headers=None, model=OLLAMA_MODEL, script_cache=None):
 
     html_scan = scan_code_for_vulnerabilities(raw_html, model=model)
     scripts = fetch_linked_scripts(
-        soup, final_url, headers=headers, model=model, script_cache=script_cache
+        soup,
+        final_url,
+        headers=headers,
+        model=model,
+        script_cache=script_cache,
+        throttle=throttle,
     )
     code_analysis_errors = scripts["errors"]
     if "error" in html_scan:
@@ -214,7 +257,9 @@ def process_page(url, headers=None, model=OLLAMA_MODEL, script_cache=None):
         "code_analysis": html_scan.get("results", []) + scripts["findings"],
         "code_analysis_errors": code_analysis_errors,
         "cookie_analysis": analyze_cookies_from_response(response),
-        "header_analysis": analyze_headers(dict(response.headers)),
+        "header_analysis": analyze_headers(
+            dict(response.headers), scheme=urlparse(final_url).scheme
+        ),
         "html_content": base64.b64encode(raw_html.encode("utf-8")).decode("utf-8"),
         "links": [
             {
@@ -317,7 +362,18 @@ def crawl_website_stream(
     def _is_allowed(url):
         if not (respect_robots and robots_txt["found"]):
             return True
-        return not is_disallowed(urlparse(url).path or "/", robots_txt["rules"])
+        parsed = urlparse(url)
+        # Rules can match on the query string too ("Disallow: /*?sessionid=").
+        path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+        return is_allowed(path, robots_txt["rules"])
+
+    throttle = None
+    requested_delay = robots_txt.get("crawl_delay")
+    if respect_robots and requested_delay:
+        delay = min(requested_delay, _MAX_CRAWL_DELAY)
+        if delay < requested_delay:
+            logger.warning("Crawl-delay %ss capped to %ss", requested_delay, delay)
+        throttle = RequestThrottle(delay)
 
     executor = ThreadPoolExecutor(max_workers=max_workers)
     in_flight: dict[Future, tuple[str, int]] = {}
@@ -336,7 +392,12 @@ def crawl_website_stream(
                     yield skipped(url, "robots", "Disallowed by robots.txt")
                     continue
                 future = executor.submit(
-                    process_page, url, merged_headers, model, script_cache
+                    process_page,
+                    url,
+                    merged_headers,
+                    model,
+                    script_cache,
+                    throttle=throttle,
                 )
                 in_flight[future] = (url, depth)
             if not in_flight:

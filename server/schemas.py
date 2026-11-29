@@ -149,7 +149,8 @@ class RobotsTxtResult(Schema):
     raw = fields.Str(allow_none=True, required=True)
     rules = fields.List(fields.Nested(RobotsTxtRule), required=True)
     sitemaps = fields.List(fields.Str(), required=True)
-    crawl_delay = fields.Int(allow_none=True, required=True)
+    # Seconds; robots.txt allows fractions ("Crawl-delay: 0.5").
+    crawl_delay = fields.Float(allow_none=True, required=True)
 
 
 class SsePageEvent(Schema):

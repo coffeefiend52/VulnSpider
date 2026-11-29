@@ -542,9 +542,10 @@
       "properties": {
         "crawl_delay": {
           "type": [
-            "integer",
+            "number",
             "null"
-          ]
+          ],
+          "format": "float"
         },
         "found": {
           "type": "boolean"

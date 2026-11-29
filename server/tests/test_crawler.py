@@ -6,6 +6,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from crawler import crawler as crawler_module
+from crawler.robots_utils import parse_robots_txt
 
 
 def _fake_response(text, headers=None, url="https://example.com/"):
@@ -234,7 +235,9 @@ class TestCrawlWebsiteStream:
         """Crawl a fake *site*, a mapping of url -> the urls that page links to."""
         fetched = []
 
-        def fake_process_page(url, headers=None, model=None, script_cache=None):
+        def fake_process_page(
+            url, headers=None, model=None, script_cache=None, throttle=None
+        ):
             fetched.append(url)
             if url not in site:
                 raise requests.ConnectionError("down")
@@ -307,7 +310,9 @@ class TestSkippedPagesAreReported:
             "https://example.com/private/x",
         ]
 
-        def fake_process_page(url, headers=None, model=None, script_cache=None):
+        def fake_process_page(
+            url, headers=None, model=None, script_cache=None, throttle=None
+        ):
             if url == "https://example.com/":
                 return {"path": "/"}, links
             if url.endswith("/down"):
@@ -340,7 +345,9 @@ class TestSkippedPagesAreReported:
         assert events[-1]["type"] == "done"
 
     def test_done_counts_links_left_unvisited_by_the_page_limit(self, monkeypatch):
-        def fake_process_page(url, headers=None, model=None, script_cache=None):
+        def fake_process_page(
+            url, headers=None, model=None, script_cache=None, throttle=None
+        ):
             return {"path": url}, [f"https://example.com/p{i}" for i in range(10)]
 
         events = self._crawl(monkeypatch, fake_process_page, max_pages=3)
@@ -348,7 +355,9 @@ class TestSkippedPagesAreReported:
         assert events[-1]["pages_not_visited"] == 8
 
     def test_done_reports_zero_when_everything_was_visited(self, monkeypatch):
-        def fake_process_page(url, headers=None, model=None, script_cache=None):
+        def fake_process_page(
+            url, headers=None, model=None, script_cache=None, throttle=None
+        ):
             return {"path": url}, []
 
         events = self._crawl(monkeypatch, fake_process_page)
@@ -394,3 +403,85 @@ class TestScriptCoverageIsReported:
             {**truncated, "source": "page"},
             {**truncated, "source": "/app.js"},
         ]
+
+
+class TestRequestThrottle:
+    def test_requests_are_spaced_by_the_interval(self, monkeypatch):
+        clock = [100.0]
+        sleeps = []
+        monkeypatch.setattr(crawler_module.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(crawler_module.time, "sleep", sleeps.append)
+        throttle = crawler_module.RequestThrottle(2.0)
+
+        for _ in range(3):
+            throttle.wait()
+
+        # First goes at once; the others queue up 2s apart.
+        assert sleeps == [2.0, 4.0]
+
+    def test_zero_interval_never_waits(self, monkeypatch):
+        sleeps = []
+        monkeypatch.setattr(crawler_module.time, "sleep", sleeps.append)
+
+        crawler_module.RequestThrottle(0).wait()
+
+        assert sleeps == []
+
+
+class TestRobotsInTheCrawl:
+    def _crawl(self, monkeypatch, robots_raw, respect_robots=True):
+        calls = []
+
+        def fake_process_page(
+            url, headers=None, model=None, script_cache=None, throttle=None
+        ):
+            calls.append((url, throttle))
+            links = ["https://example.com/admin/public", "https://example.com/x?sid=1"]
+            return {"path": url}, links if url == "https://example.com/" else []
+
+        monkeypatch.setattr(crawler_module, "process_page", fake_process_page)
+        monkeypatch.setattr(
+            crawler_module,
+            "fetch_robots_txt",
+            lambda base_url, headers=None: parse_robots_txt(robots_raw),
+        )
+        events = list(
+            crawler_module.crawl_website_stream(
+                "https://example.com",
+                "https://example.com",
+                respect_robots=respect_robots,
+            )
+        )
+        return calls, events
+
+    def test_allow_rules_and_query_strings_are_honoured(self, monkeypatch):
+        calls, events = self._crawl(
+            monkeypatch,
+            "User-agent: *\nDisallow: /admin\nAllow: /admin/public\n"
+            "Disallow: /*?sid=\n",
+        )
+
+        assert sorted(url for url, _ in calls) == [
+            "https://example.com/",
+            "https://example.com/admin/public",
+        ]
+        (skipped,) = [e for e in events if e["type"] == "skipped"]
+        assert skipped["url"] == "https://example.com/x?sid=1"
+
+    def test_crawl_delay_throttles_requests_when_respecting_robots(self, monkeypatch):
+        calls, _ = self._crawl(monkeypatch, "User-agent: *\nCrawl-delay: 1.5\n")
+
+        (throttle,) = {throttle for _, throttle in calls}  # one per crawl
+        assert throttle.interval == 1.5
+
+    def test_huge_crawl_delay_is_capped(self, monkeypatch):
+        calls, _ = self._crawl(monkeypatch, "User-agent: *\nCrawl-delay: 3600\n")
+
+        assert calls[0][1].interval == crawler_module._MAX_CRAWL_DELAY
+
+    def test_crawl_delay_is_ignored_when_not_respecting_robots(self, monkeypatch):
+        calls, _ = self._crawl(
+            monkeypatch, "User-agent: *\nCrawl-delay: 5\n", respect_robots=False
+        )
+
+        assert all(throttle is None for _, throttle in calls)
