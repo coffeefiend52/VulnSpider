@@ -19,3 +19,6 @@ testpaths = ["tests"]
 # make them importable however pytest is launched ("pytest" doesn't put the
 # current directory on sys.path; "python -m pytest" does).
 pythonpath = ["."]
+# pytest resets warning filters per test, dropping the one url_utils sets:
+# skipping certificate verification there is deliberate.
+filterwarnings = ["ignore::urllib3.exceptions.InsecureRequestWarning"]

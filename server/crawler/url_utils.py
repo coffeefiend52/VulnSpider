@@ -6,19 +6,25 @@ moment the socket is opened, every address it resolves to must be public, and
 the socket is connected to that vetted address. Nothing resolves the name a
 second time, so a site can't pass the check with a public address and then
 have the actual connection land on 127.0.0.1 or the LAN (DNS rebinding).
-TLS still verifies the certificate against, and sends SNI for, the real
-hostname, so HTTPS works unchanged.
+TLS still sends SNI for the real hostname. Certificates aren't verified here,
+so sites with self-signed certificates can be scanned; ssl_utils checks and
+reports the certificate separately.
 """
 
 import ipaddress
 import socket
+import warnings
 from urllib.parse import urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
-from urllib3.exceptions import NewConnectionError
+from urllib3.exceptions import InsecureRequestWarning, NewConnectionError
+
+# safe_get deliberately skips certificate verification (see there); without
+# this, urllib3 warns on every HTTPS request of every crawl.
+warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 
 
 def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -156,7 +162,17 @@ def safe_get(url, headers=None, max_redirects=10, timeout=10):
                 f"Request to disallowed scheme blocked: {scheme}"
             )
         response = session.get(
-            url, allow_redirects=False, headers=headers, timeout=timeout
+            url,
+            allow_redirects=False,
+            headers=headers,
+            timeout=timeout,
+            # Scan targets (CTF machines especially) often use self-signed
+            # or expired certificates; refusing them would make the site
+            # unscannable. Reading a page isn't trusting it, and the
+            # certificate is checked and reported on its own
+            # (ssl_utils.get_ssl_certificate). Pinning to a public address
+            # doesn't depend on TLS, so it still holds.
+            verify=False,
         )
         if not response.is_redirect:
             return response

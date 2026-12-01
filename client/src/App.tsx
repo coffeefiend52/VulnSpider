@@ -15,6 +15,7 @@ import type { ScanData, ViewMode } from './types';
 
 import { checkSession, logout, UNAUTHORIZED_EVENT } from './api';
 import { AuthPage } from './components/AuthPage';
+import { CertificatePanel } from './components/CertificatePanel';
 import { ChecklistPage } from './components/ChecklistPage';
 import { CodeView } from './components/CodeView';
 import { FindingsView } from './components/FindingsView';
@@ -220,6 +221,14 @@ function App() {
                   pagesNotVisited={scanData.pagesNotVisited}
                   skipped={scanData.skipped}
                 />
+              </div>
+            </>
+          )}
+          {scanData.certificate && (
+            <>
+              <Divider />
+              <div className="navbar-footer-section">
+                <CertificatePanel certificate={scanData.certificate} />
               </div>
             </>
           )}

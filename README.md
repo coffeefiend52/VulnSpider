@@ -33,7 +33,10 @@ to localhost. Don't expose it to a network without putting it behind TLS.
   including the strength of the Content-Security-Policy itself
   (`'unsafe-inline'`, `'unsafe-eval'`, any-host script sources, ...), and
   flags pages served over plain HTTP.
-- Reports the site's TLS certificate and `robots.txt` rules.
+- Reports the site's TLS certificate (flagging self-signed, untrusted or
+  expiring ones) and `robots.txt` rules. A bad certificate doesn't stop the
+  scan: pages are still fetched, as they are for CTF machines with
+  self-signed certificates.
 - Streams results to the frontend as pages are scanned, via Server-Sent
   Events, including every page that was found but not scanned (failed to
   load, not HTML, redirected off-site, blocked by robots.txt) and how many

@@ -46,8 +46,8 @@ _LINES_TYPE_MAPPING = {
 }
 
 # The certificate payload is Python's ssl.getpeercert() plus a few derived
-# fields (see crawler/ssl_utils.py) — an open-ended object, not worth pinning
-# down field-by-field since nothing in the client reads it today. It's None
+# fields (see crawler/ssl_utils.py), or an error report — an open-ended
+# object; the client's CertificatePanel reads the few fields it shows. It's None
 # for non-HTTPS sites, so "null" has to be listed explicitly here — a custom
 # _jsonschema_type_mapping bypasses marshmallow-jsonschema's usual allow_none
 # handling.

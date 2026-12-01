@@ -1,7 +1,9 @@
 import ipaddress
 import socket
+import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 import requests
@@ -235,6 +237,60 @@ class TestSafeGetPinning:
         port = local_server.server_address[1]
 
         assert safe_get(f"http://site.test:{port}/").status_code == 200
+
+
+_SELF_SIGNED = Path(__file__).parent / "fixtures" / "self_signed.pem"
+
+
+@pytest.fixture
+def self_signed_server():
+    """A local HTTPS server with a self-signed certificate for site.test."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingHandler)
+    server.received = []
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(_SELF_SIGNED)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(daemon=True, target=server.serve_forever)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+class TestSelfSignedCertificates:
+    def test_a_site_with_a_self_signed_certificate_can_be_fetched(
+        self, monkeypatch, self_signed_server
+    ):
+        # CTF machines usually serve self-signed certificates; verifying
+        # them made every HTTPS request (robots.txt first) fail.
+        _allow_loopback_as_public(monkeypatch)
+        _scripted_resolver(monkeypatch, ["127.0.0.1"])
+        port = self_signed_server.server_address[1]
+
+        response = safe_get(f"https://site.test:{port}/")
+
+        assert response.text == "ok"
+        assert self_signed_server.received == [("/", f"site.test:{port}")]
+
+    def test_pinning_still_applies_over_https(self, self_signed_server):
+        port = self_signed_server.server_address[1]
+
+        with pytest.raises(requests.ConnectionError, match="public address"):
+            safe_get(f"https://127.0.0.1:{port}/")
+
+        assert self_signed_server.received == []
+
+    def test_the_certificate_report_still_flags_it(
+        self, monkeypatch, self_signed_server
+    ):
+        _allow_loopback_as_public(monkeypatch)
+        _scripted_resolver(monkeypatch, ["127.0.0.1"])
+        port = self_signed_server.server_address[1]
+
+        result = get_ssl_certificate("site.test", port=port)
+
+        assert result["error"] == "certificate_verification_failed"
+        assert "self-signed" in result["detail"]
 
 
 class TestCertificateFetchPinning:
