@@ -1,17 +1,9 @@
 import { Accordion, Alert, Tabs, Text } from '@mantine/core';
 import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react';
 
-import type {
-  CodeAnalysisError,
-  CodeFinding,
-  CookieFinding,
-  FindingTabKey,
-  HeaderFinding,
-  PrefilterCandidate,
-  Site,
-  TruncatedSource,
-} from '../types';
+import type { CodeFinding, FindingTabKey, Site } from '../types';
 
+import { plural } from '../utils/plural';
 import { CookiesPanel } from './CookiesPanel';
 import { FindingCard } from './FindingCard';
 import { HeadersPanel } from './HeadersPanel';
@@ -26,11 +18,13 @@ interface FindingsViewProps {
 }
 
 export function FindingsView({ site }: FindingsViewProps) {
-  const headerFindings: HeaderFinding[] = site.header_analysis ?? [];
-  const cookieFindings: CookieFinding[] = site.cookie_analysis ?? [];
-  const analysisErrors: CodeAnalysisError[] = site.code_analysis_errors ?? [];
-  const ruleCandidates: PrefilterCandidate[] = site.prefilter_candidates ?? [];
-  const truncated: TruncatedSource[] = site.truncated_sources ?? [];
+  const {
+    code_analysis_errors: analysisErrors,
+    cookie_analysis: cookieFindings,
+    header_analysis: headerFindings,
+    prefilter_candidates: ruleCandidates,
+    truncated_sources: truncated,
+  } = site;
 
   const groupedFindings: Record<FindingTabKey, CodeFinding[]> = {
     all: site.code_analysis,
@@ -50,9 +44,8 @@ export function FindingsView({ site }: FindingsViewProps) {
           mb="md"
           title="Code analysis incomplete"
         >
-          {analysisErrors.length} item{analysisErrors.length !== 1 ? 's' : ''} couldn't be scanned
-          and may contain unreported vulnerabilities:{' '}
-          {analysisErrors.map((e) => e.source).join(', ')}
+          {plural(analysisErrors.length, 'item')} couldn&apos;t be scanned and may contain
+          unreported vulnerabilities: {analysisErrors.map((e) => e.source).join(', ')}
         </Alert>
       )}
       {truncated.length > 0 && (
@@ -96,7 +89,7 @@ export function FindingsView({ site }: FindingsViewProps) {
               ) : (
                 <Accordion classNames={{ item: 'finding-accordion-item' }} variant="separated">
                   {findings.map((finding, idx) => (
-                    <FindingCard finding={finding} idx={idx} key={idx} />
+                    <FindingCard finding={finding} key={idx} value={String(idx)} />
                   ))}
                 </Accordion>
               )}

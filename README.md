@@ -148,7 +148,8 @@ npm install
 npm run dev
 ```
 
-Configure `client/.env`:
+The client calls the API at `http://localhost:5000`. To use another address,
+set it in `client/.env`:
 
 ```
 VITE_API_URL=http://localhost:5000

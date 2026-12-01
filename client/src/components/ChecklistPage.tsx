@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Group,
+  Loader,
   Paper,
   Select,
   Stack,
@@ -11,12 +12,20 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type { ChecklistItem, Scan, Target } from '../types';
+import type {
+  ChecklistItem,
+  ChecklistResponse,
+  Scan,
+  ScansResponse,
+  Target,
+  TargetsResponse,
+} from '../types';
 
 import { API_URL, apiFetch } from '../api';
 import { describeLocation } from '../utils/checklistLocation';
+import { plural } from '../utils/plural';
 import { SeverityBadge } from './SeverityBadge';
 
 type Status = ChecklistItem['status'];
@@ -75,56 +84,102 @@ function ItemLocation({ item }: { item: ChecklistItem }) {
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await apiFetch(path);
-  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+  if (!response.ok) throw new Error(`Request failed (${response.status})`);
   return response.json() as Promise<T>;
 }
 
+function errorMessage(e: unknown) {
+  return e instanceof Error ? e.message : 'Request failed';
+}
+
+type Editable = Pick<ChecklistItem, 'notes' | 'status'>;
+
 export function ChecklistPage() {
-  const [targets, setTargets] = useState<Target[]>([]);
+  const [targets, setTargets] = useState<null | Target[]>(null);
   const [targetId, setTargetId] = useState<null | number>(null);
   const [scans, setScans] = useState<Scan[]>([]);
   const [items, setItems] = useState<ChecklistItem[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [error, setError] = useState<null | string>(null);
+  // What the server holds for each item, to skip no-op saves and to roll
+  // back a change the server rejected.
+  const saved = useRef(new Map<string, Editable>());
 
   useEffect(() => {
-    getJson<{ targets: Target[] }>('/targets')
+    let ignore = false;
+    getJson<TargetsResponse>('/targets')
       .then(({ targets }) => {
+        if (ignore) return;
         setTargets(targets);
         if (targets.length > 0) setTargetId(targets[0].id);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: unknown) => {
+        if (ignore) return;
+        setTargets([]);
+        setError(errorMessage(e));
+      });
+    return () => {
+      ignore = true;
+    };
   }, []);
 
   useEffect(() => {
     if (targetId === null) return;
+    // Switching targets quickly must not show the previous target's results.
+    let ignore = false;
+    setScans([]);
+    setItems([]);
     Promise.all([
-      getJson<{ scans: Scan[] }>(`/targets/${targetId}/scans`),
-      getJson<{ items: ChecklistItem[] }>(`/targets/${targetId}/checklist`),
+      getJson<ScansResponse>(`/targets/${targetId}/scans`),
+      getJson<ChecklistResponse>(`/targets/${targetId}/checklist`),
     ])
       .then(([scanResponse, checklistResponse]) => {
+        if (ignore) return;
+        saved.current = new Map(
+          checklistResponse.items.map((i) => [i.fingerprint, { notes: i.notes, status: i.status }]),
+        );
         setScans(scanResponse.scans);
         setItems(checklistResponse.items);
+        setError(null);
       })
-      .catch((e: Error) => setError(e.message));
+      .catch((e: unknown) => {
+        if (!ignore) setError(errorMessage(e));
+      });
+    return () => {
+      ignore = true;
+    };
   }, [targetId]);
-
-  const saveItem = async (
-    fingerprint: string,
-    body: Partial<Pick<ChecklistItem, 'notes' | 'status'>>,
-  ) => {
-    const response = await apiFetch(`/targets/${targetId}/checklist/${fingerprint}`, {
-      body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'PATCH',
-    });
-    if (!response.ok) setError(`Could not save change (${response.status})`);
-  };
 
   const updateLocal = (fingerprint: string, patch: Partial<ChecklistItem>) =>
     setItems((prev) =>
       prev.map((item) => (item.fingerprint === fingerprint ? { ...item, ...patch } : item)),
     );
+
+  const saveItem = async (fingerprint: string, change: Partial<Editable>) => {
+    const before = saved.current.get(fingerprint);
+    if (!before) return;
+    try {
+      const response = await apiFetch(`/targets/${targetId}/checklist/${fingerprint}`, {
+        body: JSON.stringify(change),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'PATCH',
+      });
+      if (!response.ok) throw new Error(`Couldn't save the change (${response.status})`);
+      saved.current.set(fingerprint, { ...before, ...change });
+      setError(null);
+    } catch (e) {
+      // Show what the server actually holds rather than an unsaved edit.
+      const reverted = Object.fromEntries(
+        Object.keys(change).map((key) => [key, before[key as keyof Editable]]),
+      );
+      updateLocal(fingerprint, reverted);
+      setError(
+        e instanceof TypeError
+          ? "Couldn't reach the server; the change wasn't saved."
+          : errorMessage(e),
+      );
+    }
+  };
 
   const handleStatusChange = (item: ChecklistItem, status: Status) => {
     updateLocal(item.fingerprint, { status });
@@ -135,6 +190,7 @@ export function ChecklistPage() {
     updateLocal(fingerprint, { notes });
 
   const handleNotesBlur = (item: ChecklistItem) => {
+    if (saved.current.get(item.fingerprint)?.notes === item.notes) return;
     void saveItem(item.fingerprint, { notes: item.notes });
   };
 
@@ -143,6 +199,14 @@ export function ChecklistPage() {
     : statusFilter === MISSING_FILTER
       ? items.filter((i) => i.in_latest_scan === 'missing')
       : items.filter((i) => i.status === statusFilter);
+
+  if (targets === null) {
+    return (
+      <Group justify="center" mt="xl">
+        <Loader size="sm" />
+      </Group>
+    );
+  }
 
   if (targets.length === 0 && !error) {
     return (
@@ -159,7 +223,7 @@ export function ChecklistPage() {
           <Select
             allowDeselect={false}
             data={targets.map((t) => ({
-              label: `${t.base_url} (${t.scan_count} scan${t.scan_count === 1 ? '' : 's'})`,
+              label: `${t.base_url} (${plural(t.scan_count, 'scan')})`,
               value: String(t.id),
             }))}
             label="Target"
@@ -211,7 +275,7 @@ export function ChecklistPage() {
                   <Text size="sm">{new Date(scan.started_at).toLocaleString()}</Text>
                   {scan.page_count !== null && (
                     <Text size="xs">
-                      {scan.page_count} page{scan.page_count !== 1 ? 's' : ''} scanned
+                      {plural(scan.page_count, 'page')} scanned
                       {scan.skipped_count ? `, ${scan.skipped_count} skipped` : ''}
                     </Text>
                   )}

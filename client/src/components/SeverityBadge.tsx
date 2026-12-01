@@ -15,10 +15,9 @@ const COLOR_MAP: Record<SeverityLevel, string> = {
 };
 
 export function SeverityBadge({ severity }: SeverityBadgeProps) {
-  const color = COLOR_MAP[severity] ?? 'gray';
   return (
-    <Badge color={color} size="sm" variant="filled">
-      {(severity ?? 'info').toUpperCase()}
+    <Badge color={COLOR_MAP[severity]} size="sm" variant="filled">
+      {severity.toUpperCase()}
     </Badge>
   );
 }

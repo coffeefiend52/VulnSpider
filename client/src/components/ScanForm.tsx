@@ -11,46 +11,68 @@ import {
   Title,
 } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { apiFetch } from '../api';
+import type { ScanOptions } from '../hooks/useScan';
+import type { ModelsResponse } from '../types';
+
+import { apiFetch, describeApiError } from '../api';
 
 interface ScanFormProps {
   loading: boolean;
-  onScan: (
-    url: string,
-    respectRobots: boolean,
-    maxPages: number,
-    maxDepth: '' | number,
-    model: string,
-  ) => void;
+  onScan: (options: ScanOptions) => void;
 }
+
+const DEFAULT_MAX_PAGES = 50;
 
 export function ScanForm({ loading, onScan }: ScanFormProps) {
   const [url, setUrl] = useState('');
   const [respectRobots, setRespectRobots] = useState(false);
-  const [maxPages, setMaxPages] = useState<number>(50);
+  const [maxPages, setMaxPages] = useState<number>(DEFAULT_MAX_PAGES);
   const [maxDepth, setMaxDepth] = useState<'' | number>('');
   const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [modelsLoading, setModelsLoading] = useState(true);
+  const [modelsError, setModelsError] = useState<null | string>(null);
 
-  // Fetch available models from the backend on mount
-  useState(() => {
+  useEffect(() => {
+    let ignore = false;
     apiFetch('/models')
-      .then((r) => r.json())
-      .then((data) => {
-        const list: string[] = data.models ?? [];
-        setModels(list);
-        setSelectedModel(data.default ?? list[0] ?? '');
+      .then(async (response) => {
+        const data = (await response.json().catch(() => ({}))) as {
+          error?: unknown;
+        } & Partial<ModelsResponse>;
+        if (!response.ok) {
+          throw new Error(
+            describeApiError(data.error, `Couldn't load models (${response.status})`),
+          );
+        }
+        return data;
       })
-      .catch(() => setModels([]))
-      .finally(() => setModelsLoading(false));
-  });
+      .then((data) => {
+        if (ignore) return;
+        const list = data.models ?? [];
+        setModels(list);
+        setSelectedModel(
+          data.default && list.includes(data.default) ? data.default : (list[0] ?? ''),
+        );
+      })
+      .catch((e: unknown) => {
+        if (!ignore) setModelsError(e instanceof Error ? e.message : "Couldn't load models");
+      })
+      .finally(() => {
+        if (!ignore) setModelsLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (url.trim()) onScan(url.trim(), respectRobots, maxPages, maxDepth, selectedModel);
+    if (url.trim()) {
+      onScan({ maxDepth, maxPages, model: selectedModel, respectRobots, url: url.trim() });
+    }
   };
 
   return (
@@ -79,7 +101,8 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
                   value={url}
                 />
                 <Button
-                  disabled={loading || !url.trim()}
+                  // The server rejects a scan without an installed model.
+                  disabled={loading || !url.trim() || !selectedModel}
                   leftSection={<IconSearch size={16} />}
                   type="submit"
                 >
@@ -92,7 +115,7 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
                   label="Max pages"
                   max={200}
                   min={1}
-                  onChange={(v) => setMaxPages(typeof v === 'number' ? v : 50)}
+                  onChange={(v) => setMaxPages(typeof v === 'number' ? v : DEFAULT_MAX_PAGES)}
                   size="sm"
                   value={maxPages}
                 />
@@ -102,7 +125,7 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
                     label="Max depth"
                     max={20}
                     min={1}
-                    onChange={(v) => setMaxDepth(v === '' ? '' : typeof v === 'number' ? v : '')}
+                    onChange={(v) => setMaxDepth(typeof v === 'number' ? v : '')}
                     placeholder="Unlimited"
                     size="sm"
                     value={maxDepth}
@@ -115,6 +138,7 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
               <Select
                 data={models}
                 disabled={loading || modelsLoading || models.length === 0}
+                error={modelsError}
                 label="Model"
                 onChange={(v) => setSelectedModel(v ?? '')}
                 placeholder={

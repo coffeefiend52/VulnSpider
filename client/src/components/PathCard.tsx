@@ -1,7 +1,10 @@
 import { Badge, Card, Group, Text } from '@mantine/core';
 import { IconFileText } from '@tabler/icons-react';
 
-import type { PathCardStats, Site } from '../types';
+import type { Site } from '../types';
+
+import { plural } from '../utils/plural';
+import { severityCounts } from '../utils/severityCounts';
 
 interface PathCardProps {
   isSelected: boolean;
@@ -9,34 +12,19 @@ interface PathCardProps {
   site: Site;
 }
 
+const SEVERITY_COLOR = {
+  critical: 'red',
+  high: 'orange',
+  medium: 'yellow',
+} as const;
+
 export function PathCard({ isSelected, onClick, site }: PathCardProps) {
-  const stats: PathCardStats = {
-    critical: site.code_analysis.filter((f) =>
-      f.vulnerabilities.some((v) => v.severity === 'critical'),
-    ).length,
-    high: site.code_analysis.filter((f) => f.vulnerabilities.some((v) => v.severity === 'high'))
-      .length,
-    medium: site.code_analysis.filter((f) => f.vulnerabilities.some((v) => v.severity === 'medium'))
-      .length,
-    total: site.code_analysis.length,
-    vulnerabilities: site.code_analysis.filter((f) => f.vulnerabilities.length > 0).length,
-  };
+  const counts = severityCounts(site.code_analysis);
+  const vulnerable = site.code_analysis.filter((f) => f.vulnerabilities.length > 0).length;
+  const errorCount = site.code_analysis_errors.length;
 
   const maxSeverity =
-    stats.critical > 0
-      ? 'critical'
-      : stats.high > 0
-        ? 'high'
-        : stats.medium > 0
-          ? 'medium'
-          : 'safe';
-
-  const severityColor: Record<string, string> = {
-    critical: 'red',
-    high: 'orange',
-    medium: 'yellow',
-    safe: 'teal',
-  };
+    (['critical', 'high', 'medium'] as const).find((severity) => counts[severity] > 0) ?? 'safe';
 
   return (
     <Card
@@ -46,28 +34,28 @@ export function PathCard({ isSelected, onClick, site }: PathCardProps) {
       radius="md"
       style={{ cursor: 'pointer' }}
     >
-      <Group gap="xs" mb={4}>
-        <IconFileText size={14} />
+      <Group gap="xs" mb={4} wrap="nowrap">
+        <IconFileText size={14} style={{ flexShrink: 0 }} />
         <Text fw={600} size="sm" style={{ wordBreak: 'break-all' }}>
           {site.path}
         </Text>
       </Group>
       <Text c="dimmed" size="xs">
-        {stats.total} findings
+        {plural(site.code_analysis.length, 'finding')}
       </Text>
-      {stats.vulnerabilities > 0 && (
+      {vulnerable > 0 && (
         <Text c="red.4" size="xs">
-          ⚠️ {stats.vulnerabilities} vulnerabilities
+          {/* Counts findings, not vulnerabilities: one finding can have several. */}
+          ⚠️ {vulnerable} with vulnerabilities
         </Text>
       )}
-      {site.code_analysis_errors.length > 0 && (
+      {errorCount > 0 && (
         <Text c="yellow.5" size="xs">
-          ⚠ {site.code_analysis_errors.length} analysis error
-          {site.code_analysis_errors.length !== 1 ? 's' : ''}
+          ⚠ {plural(errorCount, 'analysis error')}
         </Text>
       )}
       {maxSeverity !== 'safe' && (
-        <Badge color={severityColor[maxSeverity]} mt={4} size="xs" variant="light">
+        <Badge color={SEVERITY_COLOR[maxSeverity]} mt={4} size="xs" variant="light">
           {maxSeverity.toUpperCase()}
         </Badge>
       )}

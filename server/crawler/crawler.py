@@ -264,7 +264,10 @@ def process_page(
         truncated_sources.insert(0, {**html_scan["truncated"], "source": "page"})
 
     page_data = {
-        "code_analysis": html_scan.get("results", []) + scripts["findings"],
+        # Each finding's "source" says whose lines it refers to: "page" (the
+        # HTML) or a script's path, as in code_analysis_errors.
+        "code_analysis": [{**f, "source": "page"} for f in html_scan.get("results", [])]
+        + scripts["findings"],
         "code_analysis_errors": code_analysis_errors,
         "cookie_analysis": analyze_cookies_from_response(response),
         "header_analysis": analyze_headers(

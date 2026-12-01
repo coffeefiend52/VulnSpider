@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChecklistItem } from '../types';
@@ -87,6 +87,26 @@ describe('ChecklistPage', () => {
     expect(await screen.findByText('fixed-one')).toBeTruthy();
     expect(screen.getAllByText('Not found in latest scan')).toHaveLength(1);
     expect(screen.getAllByText('Not rechecked')).toHaveLength(1);
+  });
+
+  it('puts the status back and says so when a save fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') return jsonResponse({}, false, 500);
+        if (url.endsWith('/targets')) return jsonResponse({ targets: [target] });
+        if (url.endsWith('/scans')) return jsonResponse({ scans: [scan] });
+        return jsonResponse({ items: [item] });
+      }),
+    );
+    renderPage();
+    const status = await screen.findByLabelText('Status for dom-innerhtml');
+
+    fireEvent.click(status);
+    fireEvent.click(await screen.findByRole('option', { name: 'Fixed' }));
+
+    expect(await screen.findByText("Couldn't save the change (500)")).toBeTruthy();
+    expect(status).toHaveValue('Open');
   });
 
   it('shows an empty state when there are no targets', async () => {

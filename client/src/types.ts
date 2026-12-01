@@ -47,23 +47,6 @@ export interface ScanData {
   skipped: SseSkippedEvent[];
 }
 
-export interface PathCardStats {
-  critical: number;
-  high: number;
-  medium: number;
-  total: number;
-  vulnerabilities: number;
-}
-
-export interface OverallStatsData {
-  critical: number;
-  high: number;
-  low: number;
-  medium: number;
-  totalFindings: number;
-  totalPages: number;
-}
-
 export type ViewMode = 'code' | 'findings';
 
 export type FindingTabKey =

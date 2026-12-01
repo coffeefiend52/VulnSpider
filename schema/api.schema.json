@@ -220,6 +220,9 @@
             }
           ]
         },
+        "source": {
+          "type": "string"
+        },
         "type": {
           "type": "string",
           "enum": [
@@ -244,6 +247,7 @@
       "required": [
         "content",
         "lines",
+        "source",
         "type",
         "vulnerabilities"
       ],

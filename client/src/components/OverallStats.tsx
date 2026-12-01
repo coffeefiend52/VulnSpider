@@ -1,81 +1,45 @@
 import { Group, Stack, Text } from '@mantine/core';
 
-import type { OverallStatsData, ScanData } from '../types';
+import type { ScanData, SeverityLevel } from '../types';
+
+import { severityCounts } from '../utils/severityCounts';
 
 interface OverallStatsProps {
   scanData: ScanData;
 }
 
+const SEVERITY_ROWS: { color: string; label: string; severity: SeverityLevel }[] = [
+  { color: 'red.4', label: 'Critical', severity: 'critical' },
+  { color: 'orange.4', label: 'High', severity: 'high' },
+  { color: 'yellow.4', label: 'Medium', severity: 'medium' },
+  { color: 'teal.4', label: 'Low', severity: 'low' },
+];
+
+function StatRow({ color, label, value }: { color?: string; label: string; value: number }) {
+  return (
+    <Group justify="space-between">
+      <Text c={color ?? 'dimmed'} size="xs">
+        {label}
+      </Text>
+      <Text c={color} fw={color ? 700 : 600} size="xs">
+        {value}
+      </Text>
+    </Group>
+  );
+}
+
 export function OverallStats({ scanData }: OverallStatsProps) {
   const allFindings = scanData.sites.flatMap((s) => s.code_analysis);
-  const stats: OverallStatsData = {
-    critical: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'critical'))
-      .length,
-    high: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'high')).length,
-    low: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'low')).length,
-    medium: allFindings.filter((f) => f.vulnerabilities.some((v) => v.severity === 'medium'))
-      .length,
-    totalFindings: allFindings.length,
-    totalPages: scanData.sites.length,
-  };
+  const counts = severityCounts(allFindings);
 
   return (
     <Stack gap={4}>
-      <Group justify="space-between">
-        <Text c="dimmed" size="xs">
-          Pages
-        </Text>
-        <Text fw={600} size="xs">
-          {stats.totalPages}
-        </Text>
-      </Group>
-      <Group justify="space-between">
-        <Text c="dimmed" size="xs">
-          Findings
-        </Text>
-        <Text fw={600} size="xs">
-          {stats.totalFindings}
-        </Text>
-      </Group>
-      {stats.critical > 0 && (
-        <Group justify="space-between">
-          <Text c="red.4" size="xs">
-            Critical
-          </Text>
-          <Text c="red.4" fw={700} size="xs">
-            {stats.critical}
-          </Text>
-        </Group>
-      )}
-      {stats.high > 0 && (
-        <Group justify="space-between">
-          <Text c="orange.4" size="xs">
-            High
-          </Text>
-          <Text c="orange.4" fw={700} size="xs">
-            {stats.high}
-          </Text>
-        </Group>
-      )}
-      {stats.medium > 0 && (
-        <Group justify="space-between">
-          <Text c="yellow.4" size="xs">
-            Medium
-          </Text>
-          <Text c="yellow.4" fw={700} size="xs">
-            {stats.medium}
-          </Text>
-        </Group>
-      )}
-      {stats.low > 0 && (
-        <Group justify="space-between">
-          <Text c="teal.4" size="xs">
-            Low
-          </Text>
-          <Text c="teal.4" fw={700} size="xs">
-            {stats.low}
-          </Text>
-        </Group>
+      <StatRow label="Pages" value={scanData.sites.length} />
+      <StatRow label="Findings" value={allFindings.length} />
+      {SEVERITY_ROWS.filter(({ severity }) => counts[severity] > 0).map(
+        ({ color, label, severity }) => (
+          <StatRow color={color} key={severity} label={label} value={counts[severity]} />
+        ),
       )}
     </Stack>
   );

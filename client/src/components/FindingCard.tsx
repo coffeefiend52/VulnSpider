@@ -1,20 +1,29 @@
-import { Accordion, Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
 
 import type { CodeFinding } from '../types';
 
 import { getTypeIcon } from '../utils/findingIcons';
-import { SeverityBadge } from './SeverityBadge';
+import { plural } from '../utils/plural';
+import { VulnerabilityList } from './VulnerabilityList';
 
 interface FindingCardProps {
   finding: CodeFinding;
-  idx: number;
+  value: string;
 }
 
-export function FindingCard({ finding, idx }: FindingCardProps) {
-  const hasVulnerabilities = finding.vulnerabilities.length > 0;
+export function FindingCard({ finding, value }: FindingCardProps) {
+  const vulnCount = finding.vulnerabilities.length;
+  const lines = Array.isArray(finding.lines) ? finding.lines : [finding.lines];
+  // Script findings' lines count within that script, not the page.
+  const location = [
+    finding.source === 'page' ? null : finding.source,
+    lines.length > 0 ? `${lines.length === 1 ? 'line' : 'lines'} ${lines.join(', ')}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
-    <Accordion.Item className={hasVulnerabilities ? 'has-vuln' : ''} value={String(idx)}>
+    <Accordion.Item className={vulnCount > 0 ? 'has-vuln' : ''} value={value}>
       <Accordion.Control>
         <Group gap="sm">
           <Text size="sm">{getTypeIcon(finding.type)}</Text>
@@ -22,13 +31,11 @@ export function FindingCard({ finding, idx }: FindingCardProps) {
             {finding.type}
           </Text>
           <Text c="dimmed" size="xs">
-            Line{Array.isArray(finding.lines) ? 's' : ''}:{' '}
-            {Array.isArray(finding.lines) ? finding.lines.join(', ') : finding.lines}
+            {location}
           </Text>
-          {hasVulnerabilities && (
+          {vulnCount > 0 && (
             <Badge color="red" size="xs" variant="light">
-              ⚠️ {finding.vulnerabilities.length} vuln
-              {finding.vulnerabilities.length !== 1 ? 's' : ''}
+              ⚠️ {plural(vulnCount, 'vuln')}
             </Badge>
           )}
         </Group>
@@ -41,33 +48,7 @@ export function FindingCard({ finding, idx }: FindingCardProps) {
             </Text>
             <Code block>{finding.content}</Code>
           </div>
-          {finding.vulnerabilities.length > 0 && (
-            <div>
-              <Text fw={600} mb="xs" size="sm">
-                Vulnerabilities
-              </Text>
-              <Stack gap="xs">
-                {finding.vulnerabilities.map((vuln, i) => (
-                  <Paper
-                    className={`vuln-paper vuln-${vuln.severity ?? 'info'}`}
-                    key={i}
-                    p="sm"
-                    radius="sm"
-                  >
-                    <Group gap="xs" mb={4}>
-                      <SeverityBadge severity={vuln.severity} />
-                    </Group>
-                    <Text size="sm">
-                      <strong>Description:</strong> {vuln.description}
-                    </Text>
-                    <Text size="sm">
-                      <strong>Recommendation:</strong> {vuln.recommendation}
-                    </Text>
-                  </Paper>
-                ))}
-              </Stack>
-            </div>
-          )}
+          <VulnerabilityList vulnerabilities={finding.vulnerabilities} />
         </Stack>
       </Accordion.Panel>
     </Accordion.Item>

@@ -76,6 +76,12 @@ changed for Docker:
   scan holds one
 - `SCAN_DB_PATH`: Path to the SQLite database (`/data/scans.sqlite3` in the image)
 
+The client image has one setting, the API address it calls from the browser.
+It's fixed when the image is built (default `http://localhost:5000`); to
+change it, add `args: { VITE_API_URL: ... }` under the client's `build:` in
+`docker-compose.yml`, or pass `--build-arg VITE_API_URL=...` to `docker build`.
+`client/.env` isn't copied into the image.
+
 ### Data
 Scans and checklists are stored in SQLite at `/data`. The compose file mounts
 the `scan_data` volume there, so data survives rebuilds. The `docker run`

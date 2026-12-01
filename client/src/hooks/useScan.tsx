@@ -1,10 +1,9 @@
 import { notifications } from '@mantine/notifications';
 import { IconCheck, IconX } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
   ScanData,
-  Site,
   SseDoneEvent,
   SseErrorEvent,
   SsePageEvent,
@@ -12,8 +11,18 @@ import type {
 } from '../types';
 
 import { apiFetch, describeApiError } from '../api';
+import { plural } from '../utils/plural';
 
 type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent | SseSkippedEvent;
+
+export interface ScanOptions {
+  /** '' for no depth limit. */
+  maxDepth: '' | number;
+  maxPages: number;
+  model: string;
+  respectRobots: boolean;
+  url: string;
+}
 
 const EMPTY_SCAN: ScanData = {
   certificate: null,
@@ -23,25 +32,43 @@ const EMPTY_SCAN: ScanData = {
   skipped: [],
 };
 
-function plural(count: number, word: string) {
-  return `${count} ${word}${count !== 1 ? 's' : ''}`;
+/** Splits complete SSE events off *buffer*; returns them and the unfinished remainder. */
+function takeEvents(buffer: string): [SseEvent[], string] {
+  // Events are separated by a blank line; the last part may be incomplete.
+  const parts = buffer.split('\n\n');
+  const rest = parts.pop() ?? '';
+  const events = parts.flatMap((part) =>
+    part
+      .split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)) as SseEvent),
+  );
+  return [events, rest];
 }
 
 export function useScan() {
   const [scanData, setScanData] = useState<null | ScanData>(null);
   const [selectedPath, setSelectedPath] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const [scanProgress, setScanProgress] = useState<number>(0);
+  // The running scan's controller; aborting it stops the stream.
+  const controllerRef = useRef<AbortController | null>(null);
 
-  const startScan = async (
-    url: string,
-    respectRobots: boolean,
-    maxPages: number,
-    maxDepth: '' | number,
-    model: string,
-  ) => {
+  // Stop streaming if the app unmounts mid-scan.
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  const startScan = async ({ maxDepth, maxPages, model, respectRobots, url }: ScanOptions) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const { signal } = controller;
+
+    // Once a scan is cancelled (New Scan, sign-out), its remaining events
+    // must not repopulate the results.
+    const update = (change: (prev: ScanData) => ScanData) => {
+      if (!signal.aborted) setScanData((prev) => change(prev ?? EMPTY_SCAN));
+    };
+
     setLoading(true);
-    setScanProgress(0);
     setScanData(null);
     setSelectedPath('');
 
@@ -64,13 +91,13 @@ export function useScan() {
         }),
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
+        signal,
       });
 
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: unknown };
         throw new Error(describeApiError(data.error, `Scan failed (${response.status})`));
       }
-
       if (!response.body) throw new Error('No response body');
 
       const reader = response.body.getReader();
@@ -78,120 +105,104 @@ export function useScan() {
       let buffer = '';
       let pageCount = 0;
       let skippedCount = 0;
-      let firstPage = true;
+      let finished = false;
 
-      while (true) {
+      while (!finished) {
         const { done, value } = await reader.read();
+        signal.throwIfAborted();
         if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
+        let events: SseEvent[];
+        [events, buffer] = takeEvents(buffer + decoder.decode(value, { stream: true }));
 
-        // SSE events are delimited by double newlines
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop() ?? '';
-
-        for (const part of parts) {
-          for (const line of part.split('\n')) {
-            if (!line.startsWith('data: ')) continue;
-            const event = JSON.parse(line.slice(6)) as SseEvent;
-
-            if (event.type === 'page') {
-              const site: Site = {
-                ...event.page,
-                code_analysis: Array.isArray(event.page.code_analysis)
-                  ? event.page.code_analysis
-                  : [],
-                code_analysis_errors: Array.isArray(event.page.code_analysis_errors)
-                  ? event.page.code_analysis_errors
-                  : [],
-                cookie_analysis: Array.isArray(event.page.cookie_analysis)
-                  ? event.page.cookie_analysis
-                  : [],
-                header_analysis: Array.isArray(event.page.header_analysis)
-                  ? event.page.header_analysis
-                  : [],
-                prefilter_candidates: Array.isArray(event.page.prefilter_candidates)
-                  ? event.page.prefilter_candidates
-                  : [],
-                truncated_sources: Array.isArray(event.page.truncated_sources)
-                  ? event.page.truncated_sources
-                  : [],
-              };
-              pageCount++;
-              setScanProgress(pageCount);
-              setScanData((prev) => {
-                const base = prev ?? EMPTY_SCAN;
-                return { ...base, sites: [...base.sites, site] };
-              });
-              if (firstPage) {
-                firstPage = false;
-                setSelectedPath(site.path);
-              }
-              notifications.update({
-                autoClose: false,
-                id: notifId,
-                loading: true,
-                message: `Scanned ${pageCount} page${pageCount !== 1 ? 's' : ''}…`,
-                title: 'Scanning…',
-                withCloseButton: false,
-              });
-            } else if (event.type === 'skipped') {
-              skippedCount++;
-              setScanData((prev) => {
-                const base = prev ?? EMPTY_SCAN;
-                return { ...base, skipped: [...base.skipped, event] };
-              });
-            } else if (event.type === 'done') {
-              // Kept even when no page succeeded, so the skipped list can
-              // explain why the scan came back empty.
-              setScanData((prev) => ({
-                ...(prev ?? EMPTY_SCAN),
-                certificate: event.certificate,
-                pagesNotVisited: event.pages_not_visited,
-                robots_txt: event.robots_txt,
-              }));
-              notifications.update({
-                autoClose: 4000,
-                color: 'teal',
-                icon: <IconCheck size={16} />,
-                id: notifId,
-                loading: false,
-                message:
-                  `Found ${plural(pageCount, 'page')}` +
-                  (skippedCount > 0 ? `, ${skippedCount} skipped.` : '.'),
-                title: 'Scan complete',
-                withCloseButton: true,
-              });
-            } else if (event.type === 'error') {
-              throw new Error(event.message);
-            }
+        for (const event of events) {
+          if (event.type === 'page') {
+            const site = event.page;
+            pageCount++;
+            update((prev) => ({ ...prev, sites: [...prev.sites, site] }));
+            if (pageCount === 1) setSelectedPath(site.path);
+            notifications.update({
+              autoClose: false,
+              id: notifId,
+              loading: true,
+              message: `Scanned ${plural(pageCount, 'page')}…`,
+              title: 'Scanning…',
+              withCloseButton: false,
+            });
+          } else if (event.type === 'skipped') {
+            skippedCount++;
+            update((prev) => ({ ...prev, skipped: [...prev.skipped, event] }));
+          } else if (event.type === 'done') {
+            finished = true;
+            // Kept even when no page succeeded, so the skipped list can
+            // explain why the scan came back empty.
+            update((prev) => ({
+              ...prev,
+              certificate: event.certificate,
+              pagesNotVisited: event.pages_not_visited,
+              robots_txt: event.robots_txt,
+            }));
+            notifications.update({
+              autoClose: 4000,
+              color: 'teal',
+              icon: <IconCheck size={16} />,
+              id: notifId,
+              loading: false,
+              message:
+                `Found ${plural(pageCount, 'page')}` +
+                (skippedCount > 0 ? `, ${skippedCount} skipped.` : '.'),
+              title: 'Scan complete',
+              withCloseButton: true,
+            });
+          } else if (event.type === 'error') {
+            throw new Error(event.message);
           }
         }
       }
+
+      // The stream closed without a "done" (server restarted, network
+      // dropped): don't present a partial scan as finished.
+      if (!finished) {
+        throw new Error('Lost the connection to the server before the scan finished.');
+      }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'An unknown error occurred';
+      if (signal.aborted) {
+        notifications.hide(notifId);
+        return;
+      }
       notifications.update({
         autoClose: 6000,
         color: 'red',
         icon: <IconX size={16} />,
         id: notifId,
         loading: false,
-        message: msg,
+        message: e instanceof Error ? e.message : 'An unknown error occurred',
         title: 'Scan failed',
         withCloseButton: true,
       });
     } finally {
-      setLoading(false);
+      // A cancelled scan has already handed over to reset() or a new scan.
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
-  const reset = () => setScanData(null);
+  /** Cancels any running scan and clears the results. */
+  const reset = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setLoading(false);
+    setScanData(null);
+    setSelectedPath('');
+  }, []);
 
   return {
     loading,
     reset,
     scanData,
-    scanProgress,
+    scanProgress: scanData?.sites.length ?? 0,
     selectedPath,
     setSelectedPath,
     startScan,

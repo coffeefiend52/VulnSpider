@@ -4,13 +4,14 @@ import {
   IconCode,
   IconFileText,
   IconLogout,
+  IconPlayerStop,
   IconSearch,
   IconShieldCheck,
 } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import './App.css';
-import type { ViewMode } from './types';
+import type { ScanData, ViewMode } from './types';
 
 import { checkSession, logout, UNAUTHORIZED_EVENT } from './api';
 import { AuthPage } from './components/AuthPage';
@@ -28,6 +29,10 @@ type AuthState = 'checking' | 'signed-in' | 'signed-out';
 
 type Page = 'checklist' | 'scan';
 
+function hasSkipped(scanData: ScanData) {
+  return scanData.skipped.length > 0 || (scanData.pagesNotVisited ?? 0) > 0;
+}
+
 function App() {
   const { loading, reset, scanData, scanProgress, selectedPath, setSelectedPath, startScan } =
     useScan();
@@ -36,6 +41,16 @@ function App() {
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [username, setUsername] = useState<null | string>(null);
 
+  // Drops everything that belongs to the signed-in user, so whoever signs in
+  // next starts fresh (and a running scan stops).
+  const signOutLocally = useCallback(() => {
+    reset();
+    setPage('scan');
+    setViewMode('findings');
+    setUsername(null);
+    setAuthState('signed-out');
+  }, [reset]);
+
   useEffect(() => {
     checkSession()
       .then((name) => {
@@ -43,11 +58,13 @@ function App() {
         setAuthState(name ? 'signed-in' : 'signed-out');
       })
       .catch(() => setAuthState('signed-out'));
-    // Any API call that comes back 401 (e.g. the session expired) signs out.
-    const handleUnauthorized = () => setAuthState('signed-out');
-    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
   }, []);
+
+  useEffect(() => {
+    // Any API call that comes back 401 (e.g. the session expired) signs out.
+    window.addEventListener(UNAUTHORIZED_EVENT, signOutLocally);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, signOutLocally);
+  }, [signOutLocally]);
 
   const handleSignedIn = (name: string) => {
     setUsername(name);
@@ -56,11 +73,7 @@ function App() {
 
   const handleLogout = async () => {
     await logout().catch(() => undefined);
-    // Clear the previous user's results so the next sign-in starts fresh.
-    reset();
-    setPage('scan');
-    setUsername(null);
-    setAuthState('signed-out');
+    signOutLocally();
   };
 
   const header = (
@@ -106,171 +119,161 @@ function App() {
     </header>
   );
 
+  const shell = (content: ReactNode) => (
+    <div className="app">
+      {header}
+      {content}
+    </div>
+  );
+
+  const resetButton = (fullWidth: boolean) => (
+    <Button
+      fullWidth={fullWidth}
+      leftSection={loading ? <IconPlayerStop size={16} /> : <IconSearch size={16} />}
+      onClick={reset}
+      variant="light"
+    >
+      {loading ? 'Stop scan' : 'New Scan'}
+    </Button>
+  );
+
   if (authState !== 'signed-in') {
-    return (
-      <div className="app">
-        {header}
-        <main className="app-main app-main--centered">
-          {authState === 'signed-out' && <AuthPage onSignedIn={handleSignedIn} />}
-        </main>
-      </div>
+    return shell(
+      <main className="app-main app-main--centered">
+        {authState === 'signed-out' && <AuthPage onSignedIn={handleSignedIn} />}
+      </main>,
     );
   }
 
   if (page === 'checklist') {
-    return (
-      <div className="app">
-        {header}
-        <main className="app-main">
-          <ChecklistPage />
-        </main>
-      </div>
+    return shell(
+      <main className="app-main">
+        <ChecklistPage />
+      </main>,
     );
   }
 
   if (!scanData) {
-    return (
-      <div className="app">
-        {header}
-        <main className="app-main app-main--centered">
-          <ScanForm loading={loading} onScan={startScan} />
-        </main>
-      </div>
+    return shell(
+      <main className="app-main app-main--centered">
+        <ScanForm loading={loading} onScan={startScan} />
+      </main>,
     );
   }
 
   const selectedSite = scanData.sites.find((site) => site.path === selectedPath);
 
   if (!selectedSite) {
-    return (
-      <div className="app">
-        {header}
-        <main className="app-main app-main--centered">
-          <Stack align="center" gap="md" w={480}>
-            <Text c="dimmed" ta="center">
-              {loading ? 'Scanning…' : 'No pages could be scanned.'}
-            </Text>
-            <div style={{ width: '100%' }}>
-              <SkippedPagesPanel
-                pagesNotVisited={scanData.pagesNotVisited}
-                skipped={scanData.skipped}
-              />
-            </div>
-            {!loading && (
-              <Button leftSection={<IconSearch size={16} />} onClick={reset} variant="light">
-                New Scan
-              </Button>
-            )}
-          </Stack>
-        </main>
-      </div>
+    return shell(
+      <main className="app-main app-main--centered">
+        <Stack align="center" gap="md" w={480}>
+          <Text c="dimmed" ta="center">
+            {loading ? 'Scanning…' : 'No pages could be scanned.'}
+          </Text>
+          <div style={{ width: '100%' }}>
+            <SkippedPagesPanel
+              pagesNotVisited={scanData.pagesNotVisited}
+              skipped={scanData.skipped}
+            />
+          </div>
+          {resetButton(false)}
+        </Stack>
+      </main>,
     );
   }
 
-  return (
-    <div className="app">
-      {header}
-
-      <div className="app-body">
-        <nav className="app-navbar">
-          <div className="navbar-title">
-            <Group gap="xs" justify="space-between">
-              <Text fw={600} size="sm">
-                Scanned Pages
-              </Text>
-              {loading && (
-                <Badge color="blue" size="xs" variant="light">
-                  {scanProgress} scanned…
-                </Badge>
-              )}
-            </Group>
-          </div>
-
-          <ScrollArea className="navbar-scroll">
-            <Stack gap="xs" p="sm">
-              {scanData.sites.map((site) => (
-                <PathCard
-                  isSelected={selectedPath === site.path}
-                  key={site.path}
-                  onClick={() => setSelectedPath(site.path)}
-                  site={site}
-                />
-              ))}
-            </Stack>
-          </ScrollArea>
-
-          <div className="navbar-footer">
-            {(scanData.skipped.length > 0 || (scanData.pagesNotVisited ?? 0) > 0) && (
-              <>
-                <Divider />
-                <div className="navbar-footer-section">
-                  <SkippedPagesPanel
-                    pagesNotVisited={scanData.pagesNotVisited}
-                    skipped={scanData.skipped}
-                  />
-                </div>
-              </>
+  return shell(
+    <div className="app-body">
+      <nav className="app-navbar">
+        <div className="navbar-title">
+          <Group gap="xs" justify="space-between">
+            <Text fw={600} size="sm">
+              Scanned Pages
+            </Text>
+            {loading && (
+              <Badge color="blue" size="xs" variant="light">
+                {scanProgress} scanned…
+              </Badge>
             )}
-            {scanData.robots_txt && (
-              <>
-                <Divider />
-                <div className="navbar-footer-section">
-                  <RobotsTxtPanel robotsTxt={scanData.robots_txt} />
-                </div>
-              </>
-            )}
-            <Divider />
-            <div className="navbar-footer-section">
-              <Text fw={600} mb="xs" size="sm">
-                Overall Statistics
-              </Text>
-              <OverallStats scanData={scanData} />
-            </div>
-            <Divider />
-            <div className="navbar-footer-section">
-              <Button
-                fullWidth
-                leftSection={<IconSearch size={16} />}
-                onClick={reset}
-                variant="light"
-              >
-                New Scan
-              </Button>
-            </div>
-          </div>
-        </nav>
-
-        <main className="app-main">
-          <Group className="content-header" justify="space-between" mb="md">
-            <Title order={4}>{selectedPath}</Title>
-            <Group gap="xs">
-              <Button
-                leftSection={<IconFileText size={16} />}
-                onClick={() => setViewMode('findings')}
-                size="sm"
-                variant={viewMode === 'findings' ? 'filled' : 'light'}
-              >
-                Findings
-              </Button>
-              <Button
-                leftSection={<IconCode size={16} />}
-                onClick={() => setViewMode('code')}
-                size="sm"
-                variant={viewMode === 'code' ? 'filled' : 'light'}
-              >
-                Code View
-              </Button>
-            </Group>
           </Group>
+        </div>
 
-          {viewMode === 'findings' ? (
-            <FindingsView site={selectedSite} />
-          ) : (
-            <CodeView site={selectedSite} />
+        <ScrollArea className="navbar-scroll">
+          <Stack gap="xs" p="sm">
+            {scanData.sites.map((site) => (
+              <PathCard
+                isSelected={selectedPath === site.path}
+                key={site.path}
+                onClick={() => setSelectedPath(site.path)}
+                site={site}
+              />
+            ))}
+          </Stack>
+        </ScrollArea>
+
+        <div className="navbar-footer">
+          {hasSkipped(scanData) && (
+            <>
+              <Divider />
+              <div className="navbar-footer-section">
+                <SkippedPagesPanel
+                  pagesNotVisited={scanData.pagesNotVisited}
+                  skipped={scanData.skipped}
+                />
+              </div>
+            </>
           )}
-        </main>
-      </div>
-    </div>
+          {scanData.robots_txt && (
+            <>
+              <Divider />
+              <div className="navbar-footer-section">
+                <RobotsTxtPanel robotsTxt={scanData.robots_txt} />
+              </div>
+            </>
+          )}
+          <Divider />
+          <div className="navbar-footer-section">
+            <Text fw={600} mb="xs" size="sm">
+              Overall Statistics
+            </Text>
+            <OverallStats scanData={scanData} />
+          </div>
+          <Divider />
+          <div className="navbar-footer-section">{resetButton(true)}</div>
+        </div>
+      </nav>
+
+      <main className="app-main">
+        <Group className="content-header" justify="space-between" mb="md">
+          <Title order={4}>{selectedPath}</Title>
+          <Group gap="xs">
+            <Button
+              leftSection={<IconFileText size={16} />}
+              onClick={() => setViewMode('findings')}
+              size="sm"
+              variant={viewMode === 'findings' ? 'filled' : 'light'}
+            >
+              Findings
+            </Button>
+            <Button
+              leftSection={<IconCode size={16} />}
+              onClick={() => setViewMode('code')}
+              size="sm"
+              variant={viewMode === 'code' ? 'filled' : 'light'}
+            >
+              Code View
+            </Button>
+          </Group>
+        </Group>
+
+        {/* Keyed by page, so open findings and the selected line don't carry over. */}
+        {viewMode === 'findings' ? (
+          <FindingsView key={selectedSite.path} site={selectedSite} />
+        ) : (
+          <CodeView key={selectedSite.path} site={selectedSite} />
+        )}
+      </main>
+    </div>,
   );
 }
 

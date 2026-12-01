@@ -9,7 +9,8 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   // types.generated.ts is generated output; sorting it would break `check:types`
-  { ignores: ['dist', 'node_modules', 'src/types.generated.ts'] },
+  // build/ is Vite's output directory (vite.config.ts build.outDir).
+  { ignores: ['build', 'dist', 'node_modules', 'src/types.generated.ts'] },
   {
     extends: [
       js.configs.recommended,

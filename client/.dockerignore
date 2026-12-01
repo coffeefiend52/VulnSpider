@@ -1,2 +1,8 @@
 node_modules
 build
+# Local settings stay out of the image; the Dockerfile sets VITE_API_URL.
+.env
+.env.*
+*.local
+*.tsbuildinfo
+.DS_Store

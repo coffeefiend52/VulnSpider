@@ -203,6 +203,10 @@
   background: rgba(245, 158, 11, 0.25);
 }
 
+.code-line.selected {
+  outline: 1px solid #f59e0b;
+}
+
 .line-number {
   color: #64748b;
   padding-right: 1.5rem;

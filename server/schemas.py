@@ -65,6 +65,9 @@ class Vulnerability(Schema):
 
 class CodeFinding(Schema):
     type = fields.Str(required=True, validate=_FINDING_TYPE)
+    # "page" for the page's HTML, else the path of the script it was found in;
+    # "lines" count within that source.
+    source = fields.Str(required=True)
     content = fields.Str(required=True)
     lines = fields.Raw(
         metadata={"_jsonschema_type_mapping": _LINES_TYPE_MAPPING}, required=True

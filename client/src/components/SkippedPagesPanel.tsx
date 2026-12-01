@@ -2,6 +2,8 @@ import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
 
 import type { SseSkippedEvent } from '../types';
 
+import { plural } from '../utils/plural';
+
 const REASON_LABELS: Record<SseSkippedEvent['reason'], string> = {
   error: 'Analysis error',
   fetch_failed: 'Failed to load',
@@ -65,8 +67,8 @@ export function SkippedPagesPanel({ pagesNotVisited, skipped }: SkippedPagesPane
             ))}
             {notVisited > 0 && (
               <Text c="dimmed" size="xs">
-                {notVisited} more link{notVisited !== 1 ? 's were' : ' was'} found but not visited
-                because the page limit was reached. Raise &quot;Max pages&quot; to include{' '}
+                {plural(notVisited, 'more link')} {notVisited === 1 ? 'was' : 'were'} found but not
+                visited because the page limit was reached. Raise &quot;Max pages&quot; to include{' '}
                 {notVisited !== 1 ? 'them' : 'it'}.
               </Text>
             )}

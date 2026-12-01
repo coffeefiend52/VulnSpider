@@ -83,6 +83,7 @@ export interface Site {
 export interface CodeFinding {
   content: string;
   lines: number | number[];
+  source: string;
   type:
     | 'comment'
     | 'form'

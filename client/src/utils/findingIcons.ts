@@ -12,5 +12,5 @@ const ICONS: Record<FindingType, string> = {
 };
 
 export function getTypeIcon(type: FindingType): string {
-  return ICONS[type] || '📄';
+  return ICONS[type] ?? '📄';
 }

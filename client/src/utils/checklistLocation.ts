@@ -1,7 +1,9 @@
 import type { ChecklistItem } from '../types';
 
+import { plural } from './plural';
+
 function pageCount(pages: string[]) {
-  return `${pages.length} page${pages.length === 1 ? '' : 's'}`;
+  return plural(pages.length, 'page');
 }
 
 /** Where an item applies, e.g. "Site-wide · seen on 12 pages" (mirrors db.describe_location). */

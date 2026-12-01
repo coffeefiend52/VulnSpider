@@ -162,6 +162,41 @@ class TestProcessPageScope:
         page_data, _links = crawler_module.process_page("https://example.com/")
         assert page_data["path"] == "/landing"
 
+    def test_findings_say_whether_their_lines_are_the_page_or_a_script(
+        self, monkeypatch
+    ):
+        html = '<html><script src="/app.js"></script></html>'
+        monkeypatch.setattr(
+            crawler_module,
+            "safe_get",
+            lambda url, **k: _fake_response(
+                "eval(x)" if url.endswith(".js") else html,
+                {"Content-Type": "text/html"},
+                url=url,
+            ),
+        )
+        monkeypatch.setattr(
+            crawler_module,
+            "scan_code_for_vulnerabilities",
+            lambda code, content_type="html", model=None: {
+                "results": [
+                    {
+                        "content": code[:7],
+                        "lines": 1,
+                        "type": "script:internal",
+                        "vulnerabilities": [],
+                    }
+                ]
+            },
+        )
+
+        page_data, _links = crawler_module.process_page("https://example.com/")
+
+        assert [f["source"] for f in page_data["code_analysis"]] == [
+            "page",
+            "/app.js",
+        ]
+
 
 class TestScriptScanCache:
     def test_a_script_shared_by_pages_is_fetched_and_scanned_once(self, monkeypatch):

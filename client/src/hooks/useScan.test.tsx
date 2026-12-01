@@ -1,3 +1,4 @@
+import { notifications } from '@mantine/notifications';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,6 +24,16 @@ function sseResponse(sseText: string) {
     ok: true,
   } as unknown as Response;
 }
+
+const OPTIONS = {
+  maxDepth: '' as const,
+  maxPages: 10,
+  model: 'qwen2.5-coder:7b',
+  respectRobots: false,
+  url: 'https://example.com',
+};
+
+const DONE = `data: ${JSON.stringify({ certificate: null, pages_not_visited: 0, robots_txt: null, type: 'done' })}\n\n`;
 
 const samplePage = {
   code_analysis: [],
@@ -56,7 +67,7 @@ describe('useScan', () => {
     const { result } = renderHook(() => useScan());
 
     await act(async () => {
-      await result.current.startScan('https://example.com', false, 10, '', 'qwen2.5-coder:7b');
+      await result.current.startScan(OPTIONS);
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -80,7 +91,7 @@ describe('useScan', () => {
     const { result } = renderHook(() => useScan());
 
     await act(async () => {
-      await result.current.startScan('https://example.com', false, 10, '', 'qwen2.5-coder:7b');
+      await result.current.startScan(OPTIONS);
     });
 
     await waitFor(() => {
@@ -116,7 +127,7 @@ describe('useScan', () => {
     const { result } = renderHook(() => useScan());
 
     await act(async () => {
-      await result.current.startScan('https://example.com', false, 10, '', 'qwen2.5-coder:7b');
+      await result.current.startScan(OPTIONS);
     });
 
     await waitFor(() => {
@@ -124,5 +135,82 @@ describe('useScan', () => {
     });
     expect(result.current.scanData?.sites).toEqual([]);
     expect(result.current.scanData?.pagesNotVisited).toBe(3);
+  });
+
+  it('does not treat a stream that closes before "done" as a finished scan', async () => {
+    const show = vi.spyOn(notifications, 'update');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          sseResponse(`data: ${JSON.stringify({ page: samplePage, type: 'page' })}\n\n`),
+        ),
+    );
+
+    const { result } = renderHook(() => useScan());
+    await act(async () => {
+      await result.current.startScan(OPTIONS);
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(show).toHaveBeenLastCalledWith(
+      expect.objectContaining({ color: 'red', title: 'Scan failed' }),
+    );
+    // The pages that did arrive are kept.
+    expect(result.current.scanData?.sites).toHaveLength(1);
+    show.mockRestore();
+  });
+
+  it('stops a running scan on reset, so later events are dropped', async () => {
+    const encoder = new TextEncoder();
+    let releaseSecondChunk = () => {};
+    const chunks = [
+      Promise.resolve(`data: ${JSON.stringify({ page: samplePage, type: 'page' })}\n\n`),
+      new Promise<string>((resolve) => {
+        releaseSecondChunk = () =>
+          resolve(
+            `data: ${JSON.stringify({ page: { ...samplePage, path: '/late' }, type: 'page' })}\n\n` +
+              DONE,
+          );
+      }),
+    ];
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        signal = init?.signal ?? undefined;
+        return {
+          body: {
+            getReader: () => ({
+              read: async () => {
+                const chunk = chunks.shift();
+                return chunk
+                  ? { done: false, value: encoder.encode(await chunk) }
+                  : { done: true, value: undefined };
+              },
+            }),
+          },
+          ok: true,
+        } as unknown as Response;
+      }),
+    );
+
+    const { result } = renderHook(() => useScan());
+    let scan: Promise<void> = Promise.resolve();
+    act(() => {
+      scan = result.current.startScan(OPTIONS);
+    });
+    await waitFor(() => expect(result.current.scanData?.sites).toHaveLength(1));
+
+    act(() => result.current.reset());
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      releaseSecondChunk();
+      await scan;
+    });
+
+    expect(result.current.scanData).toBeNull();
+    expect(result.current.loading).toBe(false);
   });
 });

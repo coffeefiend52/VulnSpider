@@ -164,7 +164,10 @@ class TestModelOutputNormalization:
             },
         )
 
-        CodeFinding(many=True).load(result["results"])
+        # The crawler tags each finding with its source before sending it.
+        CodeFinding(many=True).load(
+            [{**f, "source": "page"} for f in result["results"]]
+        )
 
 
 class TestPromptInjectionResistance:

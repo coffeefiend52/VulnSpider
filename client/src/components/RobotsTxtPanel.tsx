@@ -2,14 +2,36 @@ import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
 
 import type { RobotsTxtResult } from '../types';
 
+import { plural } from '../utils/plural';
+
+// The user-agent token the server's crawler matches robots.txt groups by
+// (robots_utils.USER_AGENT_TOKEN).
+const USER_AGENT_TOKEN = 'ai-web-crawler-security';
+
 interface RobotsTxtPanelProps {
   robotsTxt: RobotsTxtResult;
 }
 
+function PathList({ label, paths }: { label: string; paths: string[] }) {
+  if (paths.length === 0) return null;
+  return (
+    <div>
+      <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
+        {label}
+      </Text>
+      <Stack gap={2}>
+        {paths.map((path, i) => (
+          <Code key={i} style={{ wordBreak: 'break-all' }}>
+            {path}
+          </Code>
+        ))}
+      </Stack>
+    </div>
+  );
+}
+
 export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
   const allDisallowed = robotsTxt.rules.flatMap((r) => r.disallowed);
-  const wildcardRule = robotsTxt.rules.find((r) => r.user_agent === '*');
-  const wildcardDisallowed = wildcardRule?.disallowed ?? [];
 
   return (
     <Accordion radius="sm" variant="filled">
@@ -21,7 +43,7 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
             </Text>
             {robotsTxt.found ? (
               <Badge color="orange" size="xs" variant="light">
-                {allDisallowed.length} disallowed path{allDisallowed.length !== 1 ? 's' : ''}
+                {plural(allDisallowed.length, 'disallowed path')}
               </Badge>
             ) : robotsTxt.unreachable ? (
               <Badge color="red" size="xs" variant="light">
@@ -47,34 +69,17 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
             </Text>
           ) : (
             <Stack gap="xs">
-              {wildcardDisallowed.length > 0 && (
-                <div>
-                  <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
-                    Disallowed (* agent)
+              {robotsTxt.rules.map((group, i) => (
+                <Stack gap={4} key={i}>
+                  <Text fw={600} size="xs">
+                    User-agent: <Code>{group.user_agent}</Code>
+                    {group.user_agent.toLowerCase() === USER_AGENT_TOKEN && ' (this scanner)'}
                   </Text>
-                  <Stack gap={2}>
-                    {wildcardDisallowed.map((path, i) => (
-                      <Code block={false} key={i}>
-                        {path}
-                      </Code>
-                    ))}
-                  </Stack>
-                </div>
-              )}
-              {robotsTxt.sitemaps.length > 0 && (
-                <div>
-                  <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
-                    Sitemaps
-                  </Text>
-                  <Stack gap={2}>
-                    {robotsTxt.sitemaps.map((s, i) => (
-                      <Code block={false} key={i}>
-                        {s}
-                      </Code>
-                    ))}
-                  </Stack>
-                </div>
-              )}
+                  <PathList label="Disallow" paths={group.disallowed} />
+                  <PathList label="Allow" paths={group.allowed} />
+                </Stack>
+              ))}
+              <PathList label="Sitemaps" paths={robotsTxt.sitemaps} />
               {robotsTxt.crawl_delay !== null && (
                 <Text size="xs">
                   Crawl-delay: <Code>{robotsTxt.crawl_delay}s</Code>

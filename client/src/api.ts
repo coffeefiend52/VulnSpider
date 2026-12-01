@@ -1,6 +1,7 @@
 import type { SessionResponse } from './types';
 
-export const API_URL = import.meta.env.VITE_API_URL as string;
+// Without VITE_API_URL every request would go to "undefined/...".
+export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 /** Fired on window whenever the server answers 401, so the app can show the sign-in screen. */
 export const UNAUTHORIZED_EVENT = 'api:unauthorized';
