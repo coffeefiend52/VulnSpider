@@ -175,6 +175,35 @@ class TestChecklistEndpoints:
         items = client.get(f"/targets/{target['id']}/checklist").get_json()["items"]
         assert [i["kind"] for i in items] == ["dom-sink"]
 
+    def test_crawl_records_a_bad_certificate_on_the_checklist(
+        self, client, monkeypatch
+    ):
+        def fake_crawl_website_stream(*args, **kwargs):
+            yield {"page": _valid_page(), "type": "page"}
+            yield {
+                "certificate": {
+                    "detail": "certificate verify failed: self-signed certificate",
+                    "error": "certificate_verification_failed",
+                    "issues": [],
+                    "reason": "self-signed certificate",
+                },
+                "pages_not_visited": 0,
+                "robots_txt": None,
+                "type": "done",
+            }
+
+        monkeypatch.setattr(
+            app_module, "crawl_website_stream", fake_crawl_website_stream
+        )
+
+        client.post("/crawl", json={"url": "https://ctf.example"}).get_data()
+
+        (target,) = client.get("/targets").get_json()["targets"]
+        items = client.get(f"/targets/{target['id']}/checklist").get_json()["items"]
+        assert [(i["kind"], i["scope"], i["pages"]) for i in items] == [
+            ("certificate", "site", [])
+        ]
+
     def test_patch_updates_status_and_notes(self, client, monkeypatch):
         self._seed_scan(monkeypatch)
         client.post("/crawl", json={"url": "https://ctf.example"}).get_data()

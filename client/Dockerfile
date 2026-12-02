@@ -18,6 +18,13 @@ RUN npm run build
 # Stage 2: Serve with nginx
 FROM nginx:alpine
 
+# The page's Content-Security-Policy allows connections to the API, so it
+# needs the same address the build baked in.
+ARG VITE_API_URL=http://localhost:5000
+ENV API_ORIGIN=$VITE_API_URL
+
+# The nginx image renders /etc/nginx/templates/*.template into conf.d on start.
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/build /usr/share/nginx/html
 
 EXPOSE 80

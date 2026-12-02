@@ -24,11 +24,23 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
+from analysis.certificate_analysis import (
+    certificate_findings,
+    certificate_was_examined,
+)
+
 DB_PATH = os.environ.get("SCAN_DB_PATH", "scans.sqlite3")
 
 CHECKLIST_STATUSES = ("open", "confirmed", "false_positive", "fixed")
 
 _SEVERITY_RANK = {"critical": 4, "high": 3, "info": 0, "low": 1, "medium": 2}
+
+# The site as a whole rather than one of its pages. Certificate observations
+# are recorded at this path, and a scan that examined the certificate gets a
+# scan_page row for it, so freshness ("missing" vs "not rechecked") works for
+# the certificate the same way it does for pages. Never shown as a page.
+_SITE_PATH = ""
+CERTIFICATE_RESOURCE = "tls-certificate"
 
 _TARGET_TABLE = """
 CREATE TABLE IF NOT EXISTS {name} (
@@ -185,7 +197,7 @@ def _observation_identity(base_url: str, obs) -> tuple[str, str, str]:
         key_kind, key_text = "llm", _llm_anchor(obs["snippet"])
     else:
         key_kind, key_text = obs["kind"], obs["snippet"]
-    if obs["source"] == "rule" and obs["kind"] in ("header", "cookie"):
+    if obs["source"] == "rule" and obs["kind"] in ("header", "cookie", "certificate"):
         scope = "site"
     else:
         scope = "page" if obs["resource"] == "page" else "script"
@@ -441,6 +453,28 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
     return observations
 
 
+def _observations_from_certificate(base_url: str, certificate: dict | None):
+    return [
+        {
+            "description": f["description"],
+            "fingerprint": _fingerprint(
+                base_url, CERTIFICATE_RESOURCE, "certificate", f["key"]
+            ),
+            "kind": "certificate",
+            "line": None,
+            "page_path": _SITE_PATH,
+            "recommendation": f["recommendation"],
+            "resource": CERTIFICATE_RESOURCE,
+            "scope": "site",
+            "severity": f["severity"],
+            "snippet": f["key"],
+            "source": "rule",
+            "title": f["title"],
+        }
+        for f in certificate_findings(certificate)
+    ]
+
+
 def _get_or_create_target(conn: sqlite3.Connection, user_id: int, base_url: str) -> int:
     row = conn.execute(
         "SELECT id FROM target WHERE user_id = ? AND base_url = ?",
@@ -469,6 +503,8 @@ def record_scan(
     options: dict,
     pages: list[dict],
     status: str,
+    *,
+    certificate: dict | None = None,
     path: str | None = None,
     skipped_count: int = 0,
     started_at: str | None = None,
@@ -478,7 +514,15 @@ def record_scan(
     *started_at* is when the crawl began; it defaults to now, i.e. the same as
     finished_at, for callers that don't track it. *skipped_count* is how many
     pages were found but produced no results (failed, not HTML, ...).
+    *certificate* is the scan's TLS certificate report (ssl_utils), if any.
     """
+    observations = [
+        obs for page in pages for obs in _observations_from_page(base_url, page)
+    ] + _observations_from_certificate(base_url, certificate)
+    examined = [page["path"] for page in pages]
+    if certificate_was_examined(certificate):
+        examined.append(_SITE_PATH)
+
     finished_at = _now()
     with _connect(path) as conn:
         target_id = _get_or_create_target(conn, user_id, base_url)
@@ -500,36 +544,35 @@ def record_scan(
         # One checklist upsert per issue, not per sighting: an issue seen on
         # many pages keeps the worst severity any of them reported.
         issues: dict[str, dict] = {}
-        for page in pages:
-            for obs in _observations_from_page(base_url, page):
-                conn.execute(
-                    "INSERT INTO observation (scan_id, fingerprint, source, page_path, "
-                    "resource, kind, title, line, snippet, severity, description, "
-                    "recommendation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        scan_id,
-                        obs["fingerprint"],
-                        obs["source"],
-                        obs["page_path"],
-                        obs["resource"],
-                        obs["kind"],
-                        obs["title"],
-                        obs["line"],
-                        obs["snippet"],
-                        obs["severity"],
-                        obs["description"],
-                        obs["recommendation"],
-                    ),
-                )
-                current = issues.get(obs["fingerprint"])
-                if current is None or _SEVERITY_RANK.get(
-                    obs["severity"], 0
-                ) > _SEVERITY_RANK.get(current["severity"], 0):
-                    issues[obs["fingerprint"]] = obs
+        for obs in observations:
+            conn.execute(
+                "INSERT INTO observation (scan_id, fingerprint, source, page_path, "
+                "resource, kind, title, line, snippet, severity, description, "
+                "recommendation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    scan_id,
+                    obs["fingerprint"],
+                    obs["source"],
+                    obs["page_path"],
+                    obs["resource"],
+                    obs["kind"],
+                    obs["title"],
+                    obs["line"],
+                    obs["snippet"],
+                    obs["severity"],
+                    obs["description"],
+                    obs["recommendation"],
+                ),
+            )
+            current = issues.get(obs["fingerprint"])
+            if current is None or _SEVERITY_RANK.get(
+                obs["severity"], 0
+            ) > _SEVERITY_RANK.get(current["severity"], 0):
+                issues[obs["fingerprint"]] = obs
 
         conn.executemany(
             "INSERT OR IGNORE INTO scan_page (scan_id, path) VALUES (?, ?)",
-            [(scan_id, page["path"]) for page in pages],
+            [(scan_id, path) for path in examined],
         )
 
         for obs in issues.values():
@@ -628,7 +671,8 @@ def list_checklist(
         {
             **dict(r),
             "in_latest_scan": in_latest_scan(r),
-            "pages": pages.get(r["fingerprint"], []),
+            # _SITE_PATH marks the site as a whole (its certificate), not a page.
+            "pages": [p for p in pages.get(r["fingerprint"], []) if p != _SITE_PATH],
         }
         for r in rows
     ]
@@ -662,6 +706,8 @@ def describe_location(item: dict) -> str:
     """Where a checklist item applies, in words, e.g. "/app.js, loaded by 3 pages"."""
     pages = item["pages"]
     count = f"{len(pages)} page{'' if len(pages) == 1 else 's'}"
+    if item["resource"] == CERTIFICATE_RESOURCE:
+        return "site-wide, TLS certificate"
     if item["scope"] == "site":
         return f"site-wide, seen on {count}"
     if item["scope"] == "script":

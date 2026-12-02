@@ -254,6 +254,7 @@ def crawl():
     def generate():
         pages = []
         skipped_count = 0
+        certificate = None
         status = "failed"
         try:
             for event in crawl_website_stream(
@@ -269,6 +270,8 @@ def crawl():
                     pages.append(event["page"])
                 elif event["type"] == "skipped":
                     skipped_count += 1
+                elif event["type"] == "done":
+                    certificate = event["certificate"]
                 yield f"data: {json.dumps(_validate_sse_event(event))}\n\n"
             status = "complete"
         except Exception as e:
@@ -282,6 +285,7 @@ def crawl():
                     options,
                     pages,
                     status,
+                    certificate=certificate,
                     skipped_count=skipped_count,
                     started_at=started_at,
                 )

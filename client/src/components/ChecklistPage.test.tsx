@@ -131,5 +131,8 @@ describe('describeLocation', () => {
     );
     expect(describeLocation({ ...item, pages: ['/login'] })).toBe('/login');
     expect(describeLocation({ ...item, pages: ['/a', '/b', '/c'] })).toBe('3 pages');
+    expect(
+      describeLocation({ ...item, pages: [], resource: 'tls-certificate', scope: 'site' }),
+    ).toBe('Site-wide · TLS certificate');
   });
 });

@@ -98,10 +98,18 @@ def get_ssl_certificate(hostname, port=443):
             "detail": str(e),
             "error": "certificate_verification_failed",
             "issues": [str(e)],
+            # Just OpenSSL's reason, e.g. "self-signed certificate"; detail
+            # also carries the OpenSSL source line, which varies by build.
+            "reason": e.verify_message or e.reason or str(e),
         }
     except ssl.SSLError as e:
         logger.warning("SSL error for %s: %s", hostname, e)
-        return {"detail": str(e), "error": "ssl_error", "issues": [str(e)]}
+        return {
+            "detail": str(e),
+            "error": "ssl_error",
+            "issues": [str(e)],
+            "reason": e.reason or str(e),
+        }
     except TimeoutError:
         logger.warning("Timed out retrieving SSL certificate for %s", hostname)
         return {

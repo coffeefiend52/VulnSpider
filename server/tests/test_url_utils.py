@@ -291,6 +291,8 @@ class TestSelfSignedCertificates:
 
         assert result["error"] == "certificate_verification_failed"
         assert "self-signed" in result["detail"]
+        # The bare reason, which the checklist uses to identify the problem.
+        assert result["reason"] == "self-signed certificate"
 
 
 class TestCertificateFetchPinning:

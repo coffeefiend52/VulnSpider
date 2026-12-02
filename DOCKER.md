@@ -125,6 +125,9 @@ The container includes a health check endpoint at `/health` that returns:
 ## Security Features
 - ✅ User accounts (scrypt-hashed passwords, HttpOnly session cookies), with per-user data
 - ✅ Host header allowlist (blocks DNS rebinding)
+- ✅ Client served with a strict Content-Security-Policy (scripts only from
+  itself, connections only to the API) and anti-framing, nosniff and
+  no-referrer headers ([client/nginx/default.conf.template](client/nginx/default.conf.template))
 - ✅ Non-root user execution
 - ✅ Minimal base image (python:3.11-slim)
 - ✅ No cache pip installations

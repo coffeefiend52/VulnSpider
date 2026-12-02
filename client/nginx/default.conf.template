@@ -1,0 +1,35 @@
+# Served by the nginx image, which fills in ${API_ORIGIN} at startup (see
+# the Dockerfile). Only variables set in the environment are substituted, so
+# nginx's own $variables are left alone.
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Don't advertise the nginx version.
+    server_tokens off;
+
+    # The app's only external connection is the API. Mantine sets inline
+    # style attributes and a <style> tag for its CSS variables, so styles
+    # need 'unsafe-inline'; scripts don't.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${API_ORIGIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+
+    # add_header in a location would drop the headers above, so caching is
+    # set with `expires`, which doesn't count as one.
+    location /assets/ {
+        # Vite puts a content hash in these file names.
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}
