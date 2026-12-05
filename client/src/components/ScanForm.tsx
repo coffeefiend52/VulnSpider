@@ -19,17 +19,18 @@ import type { ModelsResponse } from '../types';
 import { apiFetch, describeApiError } from '../api';
 
 interface ScanFormProps {
-  loading: boolean;
+  /** Values to start with, e.g. those of a scan that just failed. */
+  initialOptions?: null | ScanOptions;
   onScan: (options: ScanOptions) => void;
 }
 
 const DEFAULT_MAX_PAGES = 50;
 
-export function ScanForm({ loading, onScan }: ScanFormProps) {
-  const [url, setUrl] = useState('');
-  const [respectRobots, setRespectRobots] = useState(false);
-  const [maxPages, setMaxPages] = useState<number>(DEFAULT_MAX_PAGES);
-  const [maxDepth, setMaxDepth] = useState<'' | number>('');
+export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
+  const [url, setUrl] = useState(initialOptions?.url ?? '');
+  const [respectRobots, setRespectRobots] = useState(initialOptions?.respectRobots ?? false);
+  const [maxPages, setMaxPages] = useState<number>(initialOptions?.maxPages ?? DEFAULT_MAX_PAGES);
+  const [maxDepth, setMaxDepth] = useState<'' | number>(initialOptions?.maxDepth ?? '');
   const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -53,9 +54,8 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
         if (ignore) return;
         const list = data.models ?? [];
         setModels(list);
-        setSelectedModel(
-          data.default && list.includes(data.default) ? data.default : (list[0] ?? ''),
-        );
+        const preferred = [initialOptions?.model, data.default].find((m) => m && list.includes(m));
+        setSelectedModel(preferred ?? list[0] ?? '');
       })
       .catch((e: unknown) => {
         if (!ignore) setModelsError(e instanceof Error ? e.message : "Couldn't load models");
@@ -66,6 +66,8 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
     return () => {
       ignore = true;
     };
+    // Only the first render's initialOptions apply, like the other fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -91,7 +93,6 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
             <Stack gap="sm">
               <Group align="flex-end" gap="sm">
                 <TextInput
-                  disabled={loading}
                   flex={1}
                   leftSection={<IconSearch size={16} />}
                   onChange={(e) => setUrl(e.target.value)}
@@ -102,16 +103,15 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
                 />
                 <Button
                   // The server rejects a scan without an installed model.
-                  disabled={loading || !url.trim() || !selectedModel}
+                  disabled={!url.trim() || !selectedModel}
                   leftSection={<IconSearch size={16} />}
                   type="submit"
                 >
-                  {loading ? 'Scanning...' : 'Scan'}
+                  Scan
                 </Button>
               </Group>
               <Group align="flex-start" gap="sm" grow>
                 <NumberInput
-                  disabled={loading}
                   label="Max pages"
                   max={200}
                   min={1}
@@ -121,7 +121,6 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
                 />
                 <Stack gap={4}>
                   <NumberInput
-                    disabled={loading}
                     label="Max depth"
                     max={20}
                     min={1}
@@ -137,7 +136,7 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
               </Group>
               <Select
                 data={models}
-                disabled={loading || modelsLoading || models.length === 0}
+                disabled={modelsLoading || models.length === 0}
                 error={modelsError}
                 label="Model"
                 onChange={(v) => setSelectedModel(v ?? '')}
@@ -153,7 +152,6 @@ export function ScanForm({ loading, onScan }: ScanFormProps) {
               />
               <Checkbox
                 checked={respectRobots}
-                disabled={loading}
                 label="Respect robots.txt"
                 onChange={(e) => setRespectRobots(e.currentTarget.checked)}
                 size="sm"

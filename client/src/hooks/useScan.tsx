@@ -50,13 +50,17 @@ export function useScan() {
   const [scanData, setScanData] = useState<null | ScanData>(null);
   const [selectedPath, setSelectedPath] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  // The latest scan's options: the results screen shows its URL, and a scan
+  // that fails before any results arrive refills the form with them.
+  const [lastOptions, setLastOptions] = useState<null | ScanOptions>(null);
   // The running scan's controller; aborting it stops the stream.
   const controllerRef = useRef<AbortController | null>(null);
 
   // Stop streaming if the app unmounts mid-scan.
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  const startScan = async ({ maxDepth, maxPages, model, respectRobots, url }: ScanOptions) => {
+  const startScan = async (options: ScanOptions) => {
+    const { maxDepth, maxPages, model, respectRobots, url } = options;
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -68,9 +72,13 @@ export function useScan() {
       if (!signal.aborted) setScanData((prev) => change(prev ?? EMPTY_SCAN));
     };
 
+    // Empty results rather than none, so the results screen shows straight
+    // away: the first page can take a minute to analyse.
     setLoading(true);
-    setScanData(null);
+    setLastOptions(options);
+    setScanData(EMPTY_SCAN);
     setSelectedPath('');
+    let received = false;
 
     const notifId = notifications.show({
       autoClose: false,
@@ -116,6 +124,7 @@ export function useScan() {
         [events, buffer] = takeEvents(buffer + decoder.decode(value, { stream: true }));
 
         for (const event of events) {
+          if (event.type !== 'error') received = true;
           if (event.type === 'page') {
             const site = event.page;
             pageCount++;
@@ -170,6 +179,9 @@ export function useScan() {
         notifications.hide(notifId);
         return;
       }
+      // Nothing to show (e.g. the server rejected the URL): back to the form,
+      // which lastOptions refills. Partial results are kept.
+      if (!received) setScanData(null);
       notifications.update({
         autoClose: 6000,
         color: 'red',
@@ -199,6 +211,7 @@ export function useScan() {
   }, []);
 
   return {
+    lastOptions,
     loading,
     reset,
     scanData,

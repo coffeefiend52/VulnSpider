@@ -77,6 +77,60 @@ The response contract is defined once, in `server/schemas.py`. Changing it
 means regenerating the JSON Schema and the client types. Two tests fail if
 either step is skipped (see [Contract](#contract) below).
 
+### How a scan flows
+
+```mermaid
+flowchart TD
+    subgraph Client["Client (React)"]
+        signin["Sign in or create an account"]
+        form["Scan form:<br/>URL, page and depth limits, model"]
+        results["Results view:<br/>pages appear as they arrive,<br/>progress bar until done"]
+        checklist["Checklist page:<br/>set status, add notes,<br/>export Markdown"]
+    end
+
+    subgraph API["API (Flask)"]
+        access["Session and Host<br/>allowlist check"]
+        validate{"Input valid and<br/>model installed?"}
+        sse["Stream events as<br/>Server-Sent Events"]
+        record["Save the scan<br/>(record_scan)"]
+        checklistApi["Checklist endpoints"]
+    end
+
+    subgraph Crawler["Crawler (5 pages in parallel)"]
+        setup["Fetch TLS certificate<br/>and robots.txt"]
+        frontier["Queue of same-host links,<br/>starting with the URL"]
+        allowed{"Allowed by<br/>robots.txt?"}
+        fetch["Fetch the page,<br/>pinned to a public IP"]
+        analyse["Analyse the page:<br/>header and cookie checks,<br/>regex rules,<br/>LLM scan of HTML and<br/>same-host scripts"]
+        finished["Queue empty or<br/>max_pages reached"]
+        events["Events:<br/>page, skipped, done"]
+    end
+
+    ollama[("Ollama")]
+    db[("SQLite")]
+
+    signin --> form
+    form -- "POST /crawl" --> access --> validate
+    validate -- "no: 400 or 502" --> form
+    validate -- yes --> setup --> frontier --> allowed
+    allowed -- yes --> fetch --> analyse
+    analyse <--> ollama
+    analyse -- "new links" --> frontier
+    analyse -- "page, with its findings" --> events
+    allowed -- "no: skipped" --> events
+    fetch -- "failed, not HTML<br/>or off-site: skipped" --> events
+    frontier --> finished -- "done: certificate, robots.txt,<br/>pages not visited" --> events
+    events --> sse --> results
+    sse -- "when the stream ends" --> record
+    record -- "one checklist item<br/>per distinct issue" --> db
+    checklist <--> checklistApi <--> db
+```
+
+Each page is sent to the client as soon as it has been analysed, so results
+build up while the scan runs. The scan is saved once the stream ends, even if
+it failed partway, and each distinct issue it found (including a bad TLS
+certificate) is added to or updated on the target's checklist.
+
 ## Prerequisites
 
 - Python 3.11+

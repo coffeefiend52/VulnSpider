@@ -102,6 +102,58 @@ describe('useScan', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it('has empty results while waiting for the first event', async () => {
+    let respond: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (respond = resolve))),
+    );
+
+    const { result } = renderHook(() => useScan());
+    let scan: Promise<void> = Promise.resolve();
+    act(() => {
+      scan = result.current.startScan(OPTIONS);
+    });
+
+    // Not null, so the app leaves the form straight away.
+    expect(result.current.scanData).toEqual({
+      certificate: null,
+      pagesNotVisited: null,
+      robots_txt: null,
+      sites: [],
+      skipped: [],
+    });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.lastOptions).toEqual(OPTIONS);
+
+    await act(async () => {
+      respond(sseResponse(DONE));
+      await scan;
+    });
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('goes back to no results when the scan fails before anything arrives', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        json: async () => ({ error: 'Invalid URL' }),
+        ok: false,
+        status: 400,
+      } as unknown as Response),
+    );
+
+    const { result } = renderHook(() => useScan());
+    await act(async () => {
+      await result.current.startScan(OPTIONS);
+    });
+
+    expect(result.current.scanData).toBeNull();
+    expect(result.current.loading).toBe(false);
+    // Kept, so the form can be refilled.
+    expect(result.current.lastOptions).toEqual(OPTIONS);
+  });
+
   it('collects skipped pages and keeps them even when no page succeeded', async () => {
     const skipped = {
       message: 'connection refused',

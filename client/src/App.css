@@ -16,6 +16,11 @@
   border-bottom: 1px solid #163832;
 }
 
+/* Sits between the header and the content while a scan runs. */
+.scan-progress {
+  flex-shrink: 0;
+}
+
 .app-body {
   display: flex;
   flex: 1;

@@ -9,8 +9,11 @@ function response(status: number, body: unknown = {}) {
   return { json: async () => body, ok: status < 400, status } as unknown as Response;
 }
 
-/** Stub fetch with a tiny account server: one existing user, alice / password123. */
-function stubServer(initialUser: null | string) {
+/**
+ * Stub fetch with a tiny account server: one existing user, alice / password123.
+ * *crawl* answers POST /crawl.
+ */
+function stubServer(initialUser: null | string, crawl?: () => Promise<Response>) {
   let user = initialUser;
   const accounts = new Map([['alice', 'password123']]);
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -38,6 +41,7 @@ function stubServer(initialUser: null | string) {
       return response(204);
     }
     if (url.endsWith('/models')) return response(200, { default: 'm', models: ['m'] });
+    if (url.endsWith('/crawl') && crawl) return crawl();
     throw new Error(`unexpected ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -165,5 +169,99 @@ describe('App authentication', () => {
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
     expect(screen.queryByText('alice')).toBeNull();
+  });
+});
+
+/** A /crawl response whose stream sends each pushed chunk, until end(). */
+function controllableStream() {
+  const encoder = new TextEncoder();
+  const chunks: string[] = [];
+  let wake = () => {};
+  let ended = false;
+  const read = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    while (chunks.length === 0 && !ended) {
+      await new Promise<void>((resolve) => (wake = resolve));
+    }
+    const chunk = chunks.shift();
+    return chunk === undefined
+      ? { done: true, value: undefined }
+      : { done: false, value: encoder.encode(chunk) };
+  };
+  return {
+    end() {
+      ended = true;
+      wake();
+    },
+    push(event: object) {
+      chunks.push(`data: ${JSON.stringify(event)}\n\n`);
+      wake();
+    },
+    response: { body: { getReader: () => ({ read }) }, ok: true } as unknown as Response,
+  };
+}
+
+const PAGE = {
+  code_analysis: [],
+  code_analysis_errors: [],
+  cookie_analysis: [],
+  header_analysis: [],
+  html_content: '',
+  links: [],
+  path: '/first',
+  prefilter_candidates: [],
+  response_headers: [],
+  truncated_sources: [],
+};
+
+describe('App scanning', () => {
+  async function submitScan(url: string) {
+    // Wait for the models to load, which enables the Scan button.
+    await screen.findByDisplayValue('m');
+    fireEvent.change(screen.getByPlaceholderText('https://example.com'), {
+      target: { value: url },
+    });
+    // Not the header's Scan button, which switches page.
+    const submit = screen
+      .getAllByRole('button', { name: 'Scan' })
+      .find((button) => button.getAttribute('type') === 'submit');
+    fireEvent.click(submit!);
+  }
+
+  it('leaves the form as soon as a scan starts and shows pages as they arrive', async () => {
+    const stream = controllableStream();
+    stubServer('alice', async () => stream.response);
+    renderApp();
+
+    await submitScan('https://example.com');
+
+    // Before any page has been analysed.
+    expect(await screen.findByText('Scanning https://example.com')).toBeTruthy();
+    expect(screen.getByText('Waiting for the first page…')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: 'Scan in progress' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop scan' })).toBeTruthy();
+    expect(screen.queryByPlaceholderText('https://example.com')).toBeNull();
+
+    act(() => stream.push({ page: PAGE, type: 'page' }));
+    expect(await screen.findByRole('heading', { name: '/first' })).toBeTruthy();
+    expect(screen.queryByText('Waiting for the first page…')).toBeNull();
+    // Still running.
+    expect(screen.getByRole('progressbar', { name: 'Scan in progress' })).toBeTruthy();
+
+    act(() => {
+      stream.push({ certificate: null, pages_not_visited: 0, robots_txt: null, type: 'done' });
+      stream.end();
+    });
+    expect(await screen.findByRole('button', { name: 'New Scan' })).toBeTruthy();
+    expect(screen.queryByRole('progressbar', { name: 'Scan in progress' })).toBeNull();
+  });
+
+  it('returns to a filled-in form when the scan is rejected', async () => {
+    stubServer('alice', async () => response(400, { error: 'Invalid URL' }));
+    renderApp();
+
+    await submitScan('https://bad.example');
+
+    const input = await screen.findByPlaceholderText('https://example.com');
+    expect((input as HTMLInputElement).value).toBe('https://bad.example');
   });
 });

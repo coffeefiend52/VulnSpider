@@ -1,4 +1,15 @@
-import { Badge, Button, Divider, Group, ScrollArea, Stack, Text, Title } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Divider,
+  Group,
+  Loader,
+  Progress,
+  ScrollArea,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
 import {
   IconCheckbox,
   IconCode,
@@ -35,8 +46,16 @@ function hasSkipped(scanData: ScanData) {
 }
 
 function App() {
-  const { loading, reset, scanData, scanProgress, selectedPath, setSelectedPath, startScan } =
-    useScan();
+  const {
+    lastOptions,
+    loading,
+    reset,
+    scanData,
+    scanProgress,
+    selectedPath,
+    setSelectedPath,
+    startScan,
+  } = useScan();
   const [viewMode, setViewMode] = useState<ViewMode>('findings');
   const [page, setPage] = useState<Page>('scan');
   const [authState, setAuthState] = useState<AuthState>('checking');
@@ -123,6 +142,18 @@ function App() {
   const shell = (content: ReactNode) => (
     <div className="app">
       {header}
+      {/* Indeterminate: a crawl often stops well short of max_pages. */}
+      {loading && (
+        <Progress
+          animated
+          aria-label="Scan in progress"
+          className="scan-progress"
+          radius={0}
+          size="xs"
+          striped
+          value={100}
+        />
+      )}
       {content}
     </div>
   );
@@ -157,19 +188,19 @@ function App() {
   if (!scanData) {
     return shell(
       <main className="app-main app-main--centered">
-        <ScanForm loading={loading} onScan={startScan} />
+        <ScanForm initialOptions={lastOptions} onScan={startScan} />
       </main>,
     );
   }
 
   const selectedSite = scanData.sites.find((site) => site.path === selectedPath);
 
-  if (!selectedSite) {
+  if (!loading && scanData.sites.length === 0) {
     return shell(
       <main className="app-main app-main--centered">
         <Stack align="center" gap="md" w={480}>
           <Text c="dimmed" ta="center">
-            {loading ? 'Scanning…' : 'No pages could be scanned.'}
+            No pages could be scanned.
           </Text>
           <div style={{ width: '100%' }}>
             <SkippedPagesPanel
@@ -201,6 +232,14 @@ function App() {
 
         <ScrollArea className="navbar-scroll">
           <Stack gap="xs" p="sm">
+            {scanData.sites.length === 0 && (
+              <Group gap="xs" justify="center" py="md">
+                <Loader size="xs" />
+                <Text c="dimmed" size="sm">
+                  Waiting for the first page…
+                </Text>
+              </Group>
+            )}
             {scanData.sites.map((site) => (
               <PathCard
                 isSelected={selectedPath === site.path}
@@ -252,36 +291,53 @@ function App() {
         </div>
       </nav>
 
-      <main className="app-main">
-        <Group className="content-header" justify="space-between" mb="md">
-          <Title order={4}>{selectedPath}</Title>
-          <Group gap="xs">
-            <Button
-              leftSection={<IconFileText size={16} />}
-              onClick={() => setViewMode('findings')}
-              size="sm"
-              variant={viewMode === 'findings' ? 'filled' : 'light'}
-            >
-              Findings
-            </Button>
-            <Button
-              leftSection={<IconCode size={16} />}
-              onClick={() => setViewMode('code')}
-              size="sm"
-              variant={viewMode === 'code' ? 'filled' : 'light'}
-            >
-              Code View
-            </Button>
+      {selectedSite ? (
+        <main className="app-main">
+          <Group className="content-header" justify="space-between" mb="md">
+            <Title order={4}>{selectedPath}</Title>
+            <Group gap="xs">
+              <Button
+                leftSection={<IconFileText size={16} />}
+                onClick={() => setViewMode('findings')}
+                size="sm"
+                variant={viewMode === 'findings' ? 'filled' : 'light'}
+              >
+                Findings
+              </Button>
+              <Button
+                leftSection={<IconCode size={16} />}
+                onClick={() => setViewMode('code')}
+                size="sm"
+                variant={viewMode === 'code' ? 'filled' : 'light'}
+              >
+                Code View
+              </Button>
+            </Group>
           </Group>
-        </Group>
 
-        {/* Keyed by page, so open findings and the selected line don't carry over. */}
-        {viewMode === 'findings' ? (
-          <FindingsView key={selectedSite.path} site={selectedSite} />
-        ) : (
-          <CodeView key={selectedSite.path} site={selectedSite} />
-        )}
-      </main>
+          {/* Keyed by page, so open findings and the selected line don't carry over. */}
+          {viewMode === 'findings' ? (
+            <FindingsView key={selectedSite.path} site={selectedSite} />
+          ) : (
+            <CodeView key={selectedSite.path} site={selectedSite} />
+          )}
+        </main>
+      ) : (
+        // Scanning, no page finished yet: each is fetched and analysed by the
+        // model before it's sent, which can take a while for the first one.
+        <main className="app-main app-main--centered">
+          <Stack align="center" gap="xs" maw={420}>
+            <Loader />
+            <Text fw={600} ta="center">
+              Scanning {lastOptions?.url}
+            </Text>
+            <Text c="dimmed" size="sm" ta="center">
+              Each page is analysed by the model before it appears, so the first one can take a
+              minute. Pages show up on the left as they finish.
+            </Text>
+          </Stack>
+        </main>
+      )}
     </div>,
   );
 }
