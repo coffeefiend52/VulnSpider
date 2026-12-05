@@ -98,6 +98,56 @@ class TestIsSsrfSafeSharedAddressSpace:
         assert _is_ssrf_safe(None) is False
 
 
+class TestAllowedTargetNetworks:
+    @pytest.fixture
+    def allow(self, monkeypatch):
+        def allow(raw):
+            networks = url_utils.parse_networks(raw)
+            monkeypatch.setattr(url_utils, "ALLOWED_TARGET_NETWORKS", networks)
+
+        return allow
+
+    def test_nothing_private_is_allowed_by_default(self):
+        assert url_utils.parse_networks("") == ()
+
+    @pytest.mark.parametrize("ip", ["127.0.0.1", "127.8.9.10", "::ffff:127.0.0.1"])
+    def test_allows_addresses_inside_a_listed_network(self, allow, monkeypatch, ip):
+        allow("127.0.0.0/8")
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo(ip))
+        assert _is_ssrf_safe("local.example") is True
+
+    @pytest.mark.parametrize(
+        "ip",
+        [
+            "10.0.0.1",  # private, not listed
+            "169.254.169.254",  # cloud metadata, not listed
+            "::1",  # IPv6 loopback isn't in an IPv4 network
+        ],
+    )
+    def test_still_blocks_addresses_outside_them(self, allow, monkeypatch, ip):
+        allow("127.0.0.0/8, 10.10.0.0/16")
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo(ip))
+        assert _is_ssrf_safe("local.example") is False
+
+    def test_a_bare_address_allows_just_that_address(self, allow, monkeypatch):
+        allow("192.168.65.254")
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("192.168.65.254"))
+        assert _is_ssrf_safe("host.docker.internal") is True
+        monkeypatch.setattr(socket, "getaddrinfo", _fake_getaddrinfo("192.168.65.1"))
+        assert _is_ssrf_safe("host.docker.internal") is False
+
+    def test_every_resolved_address_must_still_be_allowed(self, allow, monkeypatch):
+        allow("127.0.0.0/8")
+        monkeypatch.setattr(
+            socket, "getaddrinfo", _fake_getaddrinfo("127.0.0.1", "10.0.0.1")
+        )
+        assert _is_ssrf_safe("mixed.example") is False
+
+    def test_a_bad_entry_is_reported_by_name(self):
+        with pytest.raises(ValueError, match="'localhost'"):
+            url_utils.parse_networks("127.0.0.0/8, localhost")
+
+
 class _RecordingHandler(BaseHTTPRequestHandler):
     """Serves a few fixed routes and records every request it receives."""
 

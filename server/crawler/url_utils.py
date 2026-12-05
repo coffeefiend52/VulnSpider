@@ -2,16 +2,21 @@
 SSRF-safe HTTP fetching for the crawler.
 
 Every outbound connection is pinned: the hostname is resolved once, at the
-moment the socket is opened, every address it resolves to must be public, and
+moment the socket is opened, every address it resolves to must be allowed, and
 the socket is connected to that vetted address. Nothing resolves the name a
 second time, so a site can't pass the check with a public address and then
 have the actual connection land on 127.0.0.1 or the LAN (DNS rebinding).
+
+Allowed means public, or inside one of the networks listed in the
+ALLOWED_TARGET_NETWORKS environment variable (comma-separated CIDRs, empty by
+default), for scanning your own local app or a CTF machine on a VPN.
 TLS still sends SNI for the real hostname. Certificates aren't verified here,
 so sites with self-signed certificates can be scanned; ssl_utils checks and
 reports the certificate separately.
 """
 
 import ipaddress
+import os
 import socket
 import warnings
 from urllib.parse import urljoin, urlparse
@@ -35,12 +40,46 @@ def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def resolve_public_address(hostname: str | None) -> str | None:
+def parse_networks(
+    raw: str,
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """Parse comma-separated CIDRs ("127.0.0.0/8, 10.10.0.0/16"); a bare
+    address means just that address. Raises ValueError naming a bad entry."""
+    networks = []
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError as e:
+            raise ValueError(
+                f"ALLOWED_TARGET_NETWORKS: invalid network {entry!r}"
+            ) from e
+    return tuple(networks)
+
+
+# Non-public networks the operator has chosen to allow as scan targets. Read
+# once, so a typo stops the server starting rather than failing each scan.
+ALLOWED_TARGET_NETWORKS = parse_networks(os.environ.get("ALLOWED_TARGET_NETWORKS", ""))
+
+
+def _is_allowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if _is_public_ip(ip):
+        return True
+    # "::ffff:127.0.0.1" is 127.0.0.1, so it matches IPv4 networks as that.
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in network for network in ALLOWED_TARGET_NETWORKS)
+
+
+def resolve_allowed_address(hostname: str | None) -> str | None:
     """Resolve *hostname* and return an address to connect to, or None.
 
     None if it doesn't resolve, or if *any* address it resolves to isn't
-    public: a name that mixes public and private answers lets the attacker
-    pick which one gets used, so it's refused outright.
+    allowed (see the module docstring): a name that mixes allowed and other
+    answers lets the attacker pick which one gets used, so it's refused
+    outright.
     """
     if not hostname:
         return None
@@ -56,19 +95,19 @@ def resolve_public_address(hostname: str | None) -> str | None:
             ip = ipaddress.ip_address(address)
         except ValueError:
             return None
-        if not _is_public_ip(ip):
+        if not _is_allowed_ip(ip):
             return None
         addresses.append(address)
     return addresses[0] if addresses else None
 
 
 def _is_ssrf_safe(hostname: str | None) -> bool:
-    """Return False if the hostname resolves to any non-public address.
+    """Return False if the hostname resolves to any address that isn't allowed.
 
     A fast pre-check (used to reject a crawl request up front); the binding
     check is the one made when each connection is opened.
     """
-    return resolve_public_address(hostname) is not None
+    return resolve_allowed_address(hostname) is not None
 
 
 class _PinnedConnectionMixin:
@@ -80,12 +119,12 @@ class _PinnedConnectionMixin:
     """
 
     def _new_conn(self):
-        address = resolve_public_address(self._dns_host)
+        address = resolve_allowed_address(self._dns_host)
         if address is None:
             raise NewConnectionError(
                 self,
                 f"Connection to {self.host} blocked: it does not resolve "
-                "to a public address",
+                "to a public address or an allowed network",
             )
         hostname = self._dns_host
         self._dns_host = address
@@ -146,7 +185,7 @@ def _new_session() -> requests.Session:
 def safe_get(url, headers=None, max_redirects=10, timeout=10):
     """
     Drop-in replacement for requests.get() that can only reach public
-    addresses, on every hop, redirects included.
+    addresses (and ALLOWED_TARGET_NETWORKS), on every hop, redirects included.
 
     Redirects are followed here rather than by requests, so each Location's
     scheme is checked before following it. The address check itself happens

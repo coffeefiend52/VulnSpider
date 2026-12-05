@@ -23,6 +23,9 @@ services:
       - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen2.5-coder:7b}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:4000}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
+      # Local or private networks the crawler may scan (empty: public only).
+      # See "Scanning local and private targets" in README.md.
+      - ALLOWED_TARGET_NETWORKS=${ALLOWED_TARGET_NETWORKS:-}
     depends_on:
       ollama:
         condition: service_healthy

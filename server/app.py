@@ -189,7 +189,13 @@ class CrawlRequestSchema(Schema):
             raise ValidationError({"url": "Only http and https URLs are allowed"})
 
         if not _is_ssrf_safe(parsed_url.hostname):
-            raise ValidationError({"url": "URL resolves to a disallowed address"})
+            raise ValidationError(
+                {
+                    "url": "URL resolves to a disallowed address. Local and "
+                    "private addresses can only be scanned if the server's "
+                    "ALLOWED_TARGET_NETWORKS setting includes them."
+                }
+            )
 
         data["base_url"] = f"{parsed_url.scheme}://{parsed_url.netloc}"
         return data

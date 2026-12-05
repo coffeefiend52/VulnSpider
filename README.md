@@ -174,6 +174,43 @@ The server also rejects requests whose `Host` header isn't in
 `ALLOWED_HOSTS`, which blocks DNS-rebinding attacks from pages you visit. If
 you serve the API under another name, add it there.
 
+## Scanning local and private targets
+
+By default the crawler only connects to public IP addresses, so a scanned
+site can't point it at your machine or network. A scan of `localhost`, a LAN
+address or a VPN address fails with "URL resolves to a disallowed address".
+
+To scan your own local app or a CTF machine, list the networks to allow in
+`ALLOWED_TARGET_NETWORKS`, as comma-separated CIDRs (a bare address means just
+that address). Everything outside them stays blocked, and every address a
+hostname resolves to must be allowed. While it's set, any site you scan can
+also make the crawler request addresses in those networks, so keep them as
+narrow as you can.
+
+| To scan                         | Running the API with | URL to scan                      | `ALLOWED_TARGET_NETWORKS`         |
+| ------------------------------- | -------------------- | -------------------------------- | --------------------------------- |
+| An app on this machine          | `flask run`          | `http://localhost:5173`          | `127.0.0.0/8`                     |
+| An app on this machine          | Docker Compose       | `http://host.docker.internal:5173` | `host.docker.internal`'s address, e.g. `192.168.65.254` |
+| A CTF machine on a VPN          | either               | the machine's address            | the VPN subnet, e.g. `10.10.0.0/16` |
+
+With Docker Compose, put the setting in a `.env` file next to
+`docker-compose.yml` (it's gitignored) and restart with
+`docker-compose up -d`. Inside the container `localhost` is the container
+itself, so use `host.docker.internal`. Every address it resolves to must be
+allowed; to list them:
+
+```bash
+docker compose exec web-crawler-api python -c "import socket; print({a[4][0] for a in socket.getaddrinfo('host.docker.internal', None)})"
+```
+
+Docker Desktop (Windows, macOS) provides `host.docker.internal`. On Linux,
+add `extra_hosts: ["host.docker.internal:host-gateway"]` to the
+`web-crawler-api` service first.
+
+The app you're scanning must accept connections from outside localhost and
+the `host.docker.internal` Host header. For a Vite dev server, that means
+`server.host: true` and `server.allowedHosts: ['host.docker.internal']`.
+
 ## Local development
 
 ### Backend
@@ -194,6 +231,7 @@ Environment variables (all optional, sensible defaults apply):
 | `OLLAMA_NUM_CTX`       | `16384`                                       | Model context window in tokens; must fit a 32 KB page |
 | `CORS_ORIGINS`         | `http://localhost:3000,http://localhost:4000,http://localhost:5173` | Allowed frontend origins |
 | `ALLOWED_HOSTS`        | `localhost,127.0.0.1,[::1]`                   | Host header names the API answers to                 |
+| `ALLOWED_TARGET_NETWORKS` | (empty)                                    | Local or private networks (CIDRs) the crawler may scan; see [below](#scanning-local-and-private-targets) |
 | `GUNICORN_THREADS`     | `8`                                           | Threads per gunicorn worker (Docker image only)      |
 | `SCAN_DB_PATH`         | `scans.sqlite3`                               | Path to the SQLite database for scans and checklists |
 

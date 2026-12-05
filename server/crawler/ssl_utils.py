@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import certifi
 
-from crawler.url_utils import resolve_public_address
+from crawler.url_utils import resolve_allowed_address
 
 logger = logging.getLogger(__name__)
 
@@ -71,15 +71,18 @@ def _analyze_certificate(cert: dict) -> dict:
 def get_ssl_certificate(hostname, port=443):
     """Retrieve and analyse SSL certificate info for an HTTPS host.
 
-    Connects to an address vetted by resolve_public_address, the same way the
+    Connects to an address vetted by resolve_allowed_address, the same way the
     crawler's HTTP requests do, so DNS rebinding can't point this at an
     internal TLS service. The certificate is still checked against *hostname*.
     """
-    address = resolve_public_address(hostname)
+    address = resolve_allowed_address(hostname)
     if address is None:
-        logger.warning("Not fetching certificate for %s: no public address", hostname)
+        logger.warning("Not fetching certificate for %s: no allowed address", hostname)
         return {
-            "detail": f"{hostname} does not resolve to a public address",
+            "detail": (
+                f"{hostname} does not resolve to a public address "
+                "or an allowed network"
+            ),
             "error": "disallowed_address",
             "issues": [],
         }
