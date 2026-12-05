@@ -47,9 +47,34 @@ function renderView(s: Site) {
 
 describe('CodeView', () => {
   it('shows non-ASCII page content as written', () => {
-    renderView(site('<p>Café — 日本語</p>', []));
+    const { container } = renderView(site('<p>Café — 日本語</p>', []));
 
-    expect(screen.getByText('<p>Café — 日本語</p>')).toBeTruthy();
+    expect(container.querySelector('.line-content')?.textContent).toBe('<p>Café — 日本語</p>');
+  });
+
+  it('highlights the source, keeping one numbered row per line', () => {
+    const html = '<!-- a\nb -->\n<script>\nvar x = "<b>";\n</script>';
+    const { container } = renderView(site(html, []));
+
+    const rows = [...container.querySelectorAll('.line-content')].map((l) => l.textContent);
+    expect(rows).toEqual(html.split('\n'));
+    // The comment's colour carries onto its second line.
+    expect(
+      container.querySelectorAll('.line-content')[1].querySelector('.hljs-comment'),
+    ).toBeTruthy();
+    expect(container.querySelector('.hljs-keyword')?.textContent).toBe('var');
+  });
+
+  it('renders markup in the page as text, never as elements', () => {
+    const { container } = renderView(
+      site('<img src=x onerror="alert(1)"><script>alert(2)</script>', []),
+    );
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('.code-display script')).toBeNull();
+    expect(container.querySelector('.line-content')?.textContent).toBe(
+      '<img src=x onerror="alert(1)"><script>alert(2)</script>',
+    );
   });
 
   it("highlights only the page's own findings, not script line numbers", () => {

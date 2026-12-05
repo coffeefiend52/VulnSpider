@@ -1,10 +1,11 @@
-import { CodeHighlight } from '@mantine/code-highlight';
 import { Divider, Group, ScrollArea, Stack, Text } from '@mantine/core';
 import { useMemo, useState } from 'react';
 
 import type { CodeFinding, Site } from '../types';
 
+import { highlightLines } from '../utils/highlight';
 import { plural } from '../utils/plural';
+import { HighlightedCode, HighlightedLine } from './HighlightedCode';
 import { VulnerabilityList } from './VulnerabilityList';
 
 interface CodeViewProps {
@@ -24,7 +25,12 @@ function findingLines(finding: CodeFinding): number[] {
 export function CodeView({ site }: CodeViewProps) {
   const [selectedLine, setSelectedLine] = useState<null | number>(null);
 
-  const lines = useMemo(() => decodeBase64Utf8(site.html_content).split('\n'), [site.html_content]);
+  // Highlighted as a whole, so multi-line comments and <script> blocks are
+  // coloured correctly, then shown line by line.
+  const lines = useMemo(
+    () => highlightLines(decodeBase64Utf8(site.html_content), 'html'),
+    [site.html_content],
+  );
 
   // Only findings in the page's own HTML have line numbers in this source;
   // script findings count lines within their script.
@@ -58,7 +64,7 @@ export function CodeView({ site }: CodeViewProps) {
         </Group>
         <ScrollArea className="code-scroll">
           <pre className="code-display">
-            {lines.map((line, idx) => {
+            {lines.map((segments, idx) => {
               const lineNum = idx + 1;
               const findings = lineToFindings.get(lineNum);
               const hasVuln = findings?.some((f) => f.vulnerabilities.length > 0);
@@ -73,7 +79,9 @@ export function CodeView({ site }: CodeViewProps) {
                   onClick={findings ? () => setSelectedLine(lineNum) : undefined}
                 >
                   <span className="line-number">{lineNum}</span>
-                  <span className="line-content">{line}</span>
+                  <span className="line-content">
+                    <HighlightedLine segments={segments} />
+                  </span>
                 </div>
               );
             })}
@@ -94,7 +102,7 @@ export function CodeView({ site }: CodeViewProps) {
                   <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
                     {finding.type}
                   </Text>
-                  <CodeHighlight code={finding.content} language="html" />
+                  <HighlightedCode code={finding.content} language="auto" />
                 </div>
                 <VulnerabilityList vulnerabilities={finding.vulnerabilities} />
               </Stack>

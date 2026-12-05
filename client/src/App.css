@@ -227,6 +227,60 @@
   flex: 1;
 }
 
+/* Syntax highlighting (highlight.js token classes), for the Code View and
+   finding snippets. */
+.highlighted-code {
+  background: #1a1a1a !important;
+  color: #daf1de;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: #6f8a7d;
+  font-style: italic;
+}
+.hljs-tag,
+.hljs-meta,
+.hljs-punctuation {
+  color: #8b949e;
+}
+.hljs-name,
+.hljs-selector-tag {
+  color: #7ee787;
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-number {
+  color: #79c0ff;
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-symbol {
+  color: #a5d6ff;
+}
+.hljs-keyword,
+.hljs-literal,
+.hljs-operator {
+  color: #ff7b72;
+}
+.hljs-title,
+.hljs-section {
+  color: #d2a8ff;
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params,
+.hljs-subst {
+  color: #ffa657;
+}
+
 .details-panel {
   background: #252525;
   padding: 1rem;
