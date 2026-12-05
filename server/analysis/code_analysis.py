@@ -8,6 +8,7 @@ import threading
 from langchain_ollama import OllamaLLM
 
 from analysis.anchoring import SourceIndex, anchor_finding
+from analysis.sink_check import drop_unsupported_sink_claims
 
 logger = logging.getLogger(__name__)
 
@@ -162,12 +163,26 @@ _HTML_TYPE_DEFINITIONS = """Type definitions:
 # Shared by both content types; the HTML checklist extends it.
 _JS_CHECKLIST = """Vulnerability checklist — flag ANY of the following when found:
 
-DOM XSS sinks (flag every occurrence regardless of whether the value appears controlled):
+DOM XSS sinks, when the value written to them is not a fixed literal:
 - innerHTML, outerHTML, insertAdjacentHTML assignments
 - document.write() or document.writeln()
 - element.setAttribute() with event handler attribute names
 - location.href, location.replace(), location.assign() set to a non-literal value
 - window.open() with a non-literal URL
+
+Only flag a sink when its value can vary: it includes a variable, function
+call, concatenation, or a template literal ${...} expression. Do NOT flag a
+sink whose value is a fixed string or a template literal with no ${...}, such
+as el.innerHTML = `<div class="alert">Saved</div>`: fixed markup can't carry
+attacker input, even inside a fetch or event callback.
+
+Severity for a sink:
+- "high" when the value comes from something an attacker can control:
+  location (hash, search, href), document.URL, document.referrer, window.name,
+  postMessage event data, cookies, web storage, or data returned by a fetch or
+  XHR response.
+- "medium" when the value is dynamic but its source isn't visible in the
+  content.
 
 Dangerous JS execution sinks:
 - eval(), Function(), setTimeout(string), setInterval(string)
@@ -254,6 +269,18 @@ Return ONLY a valid JSON object in this exact format, with no extra text:
 """
 
 
+def _anchor_and_check(finding: dict, index: SourceIndex) -> dict | None:
+    """Anchor *finding* to its real lines, then drop any markup-sink claims
+    those lines don't support (see sink_check). None if nothing is left. A
+    finding that can't be located is kept as is: there's nothing to check it
+    against."""
+    span = index.find(finding["content"])
+    anchored = anchor_finding(finding, index)
+    if span is None:
+        return anchored
+    return drop_unsupported_sink_claims(anchored, index.text(*span))
+
+
 def scan_code_for_vulnerabilities(
     code: str, content_type: str = "html", model: str = OLLAMA_MODEL
 ) -> dict:
@@ -289,12 +316,11 @@ def scan_code_for_vulnerabilities(
         response = _get_ollama(model).invoke(_build_prompt(code, content_type))
         data = _parse_json_response(response)
         index = SourceIndex(code)
-        result = {
-            "results": [
-                anchor_finding(finding, index)
-                for finding in _normalize_results(data.get("results", []))
-            ]
-        }
+        checked = (
+            _anchor_and_check(finding, index)
+            for finding in _normalize_results(data.get("results", []))
+        )
+        result = {"results": [f for f in checked if f is not None]}
         if truncated:
             result["truncated"] = truncated
         return result

@@ -6,7 +6,9 @@ Rules are cheap to run and reproducible, so they produce candidates a human can
 check against the same snippet every time. They are deliberately conservative
 about what they claim: a candidate means "look here", not "this is vulnerable".
 Anything a regex can't judge (whether a sink receives user input, whether a
-message listener checks the origin) is left for the reader or the LLM.
+message listener checks the origin) is left for the reader or the LLM. The
+exception is a markup sink given a fixed literal: it can't carry input, so it
+isn't flagged at all.
 
 Rules run on the full content, not the 32 KB slice sent to the model.
 """
@@ -65,14 +67,26 @@ def _rule(
 
 _I = re.IGNORECASE
 
+# A fixed string: a quoted literal, or a template literal with no ${...}
+# (which may span lines). Markup sinks fed only these can't carry input, so
+# they aren't flagged.
+_STATIC = (
+    r"(?:'(?:[^'\\\n]|\\.)*'"
+    r'|"(?:[^"\\\n]|\\.)*"'
+    r"|`(?:[^`\\$]|\\[\s\S]|\$(?!\{))*`)"
+)
+# Where an assigned literal ends the statement. Not when an operator follows,
+# even on the next line, as in `'<b>' + name` or `'<b>'\n  + name`.
+_STATEMENT_END = r"[ \t]*(?:[;})]|\n(?!\s*[-+*/%.?\[(,|&^<>=:])|$)"
+
 RULES: tuple[Rule, ...] = (
     _rule(
         "dom-innerhtml",
         "dom-sink",
         "high",
-        r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)",
-        "Assignment to innerHTML/outerHTML renders markup, so attacker-controlled "
-        "input here is a DOM XSS sink.",
+        rf"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)(?!\s*{_STATIC}{_STATEMENT_END})",
+        "A non-literal value is assigned to innerHTML/outerHTML, which renders "
+        "it as markup, so attacker-controlled input here is a DOM XSS sink.",
         "Use textContent, or sanitize the HTML with a vetted library such as "
         "DOMPurify before assigning it.",
     ),
@@ -80,17 +94,18 @@ RULES: tuple[Rule, ...] = (
         "dom-insert-adjacent-html",
         "dom-sink",
         "high",
-        r"\binsertAdjacentHTML\s*\(",
-        "insertAdjacentHTML renders markup, so it is a DOM XSS sink when fed "
-        "untrusted input.",
+        rf"\binsertAdjacentHTML\s*\((?!\s*{_STATIC}\s*,\s*{_STATIC}\s*\))",
+        "insertAdjacentHTML is given a non-literal value and renders it as markup, "
+        "so it is a DOM XSS sink when fed untrusted input.",
         "Use insertAdjacentElement or insertAdjacentText, or sanitize the input first.",
     ),
     _rule(
         "dom-document-write",
         "dom-sink",
         "high",
-        r"\bdocument\.write(?:ln)?\s*\(",
-        "document.write injects markup into the page and is a common DOM XSS sink.",
+        rf"\bdocument\.write(?:ln)?\s*\((?!\s*{_STATIC}\s*\))",
+        "document.write is given a non-literal value and injects it as markup; it "
+        "is a common DOM XSS sink.",
         "Build the nodes with createElement and append them instead.",
     ),
     _rule(
@@ -304,6 +319,11 @@ RULES: tuple[Rule, ...] = (
         content_types=(HTML,),
         flags=_I,
     ),
+)
+
+# Rules for sinks that render a value as markup (see _STATIC).
+MARKUP_SINK_RULES = frozenset(
+    {"dom-document-write", "dom-innerhtml", "dom-insert-adjacent-html"}
 )
 
 _SNIPPET_MAX = 200

@@ -91,6 +91,67 @@ def test_rule_does_not_fire_on_benign_input(content_type, sample, rule_id):
     assert hits == []
 
 
+# The value can't carry input, so the sink isn't flagged.
+_STATIC_SINKS = [
+    "el.innerHTML = '<b>Saved</b>';",
+    'el.innerHTML = "<b>Saved</b>"',
+    "el.innerHTML = '';",
+    "el.outerHTML += '<li>item</li>';",
+    "el.innerHTML = 'it\\'s fine';",
+    "if (ok) { el.innerHTML = '<p>ok</p>' }",
+    # A fixed multi-line template literal, as in a fetch callback.
+    """.then(r => {
+        if (r.success) {
+            document.getElementById('alert').innerHTML = `
+                <div class="alert alert-success">
+                    Thank you for signing up to our newsletter
+                </div>
+            `;
+        }
+    });""",
+    "el.innerHTML = `costs $5`;",
+    "el.insertAdjacentHTML('beforeend', '<hr>');",
+    "document.write('<p>hello</p>');",
+    'document.writeln("<br>")',
+]
+
+# Still flagged: the value can vary.
+_DYNAMIC_SINKS = [
+    "el.innerHTML = userInput;",
+    "el.innerHTML = '<b>' + name + '</b>';",
+    "el.innerHTML = '<b>'\n    + name;",
+    "el.innerHTML = `<div>${msg}</div>`;",
+    "el.innerHTML = `<div>\n  ${r.message}\n</div>`;",
+    "el.innerHTML = '<b>x</b>'.replace('x', location.hash);",
+    "el.innerHTML = ok ? '<b>yes</b>' : input;",
+    "el.innerHTML = render();",
+    "el.insertAdjacentHTML('beforeend', html);",
+    "el.insertAdjacentHTML(pos, '<hr>');",
+    "document.write('<p>' + q + '</p>');",
+    "document.write(`<p>${q}</p>`);",
+]
+
+_MARKUP_SINK_RULES = {"dom-innerhtml", "dom-insert-adjacent-html", "dom-document-write"}
+
+
+@pytest.mark.parametrize("sample", _STATIC_SINKS)
+def test_markup_sinks_given_a_fixed_literal_are_not_flagged(sample):
+    hits = [c for c in run_rules(sample, JS) if c.rule_id in _MARKUP_SINK_RULES]
+    assert hits == []
+
+
+@pytest.mark.parametrize("sample", _DYNAMIC_SINKS)
+def test_markup_sinks_given_a_varying_value_are_flagged(sample):
+    hits = [c for c in run_rules(sample, JS) if c.rule_id in _MARKUP_SINK_RULES]
+    assert len(hits) == 1
+
+
+def test_a_fixed_literal_after_a_dynamic_sink_does_not_hide_it():
+    content = "a.innerHTML = '<b>ok</b>';\nb.innerHTML = data;"
+    (hit,) = [c for c in run_rules(content, JS) if c.rule_id == "dom-innerhtml"]
+    assert hit.line == 2
+
+
 def test_html_only_rules_do_not_run_on_javascript():
     js_only = run_rules('<a href="javascript:x()">', JS)
     assert all(c.rule_id != "html-javascript-href" for c in js_only)

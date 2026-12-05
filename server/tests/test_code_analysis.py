@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from analysis import code_analysis
 
 
@@ -256,3 +258,11 @@ class TestTruncationIsReported:
 
     def test_input_that_fits_has_no_truncation_key(self, monkeypatch):
         assert "truncated" not in self._scan(monkeypatch, "<html></html>")
+
+
+@pytest.mark.parametrize("content_type", ["html", "js"])
+def test_prompt_says_not_to_flag_sinks_given_fixed_markup(content_type):
+    prompt = " ".join(code_analysis._build_prompt("x", content_type).split())
+
+    assert "Do NOT flag a sink whose value is a fixed string" in prompt
+    assert "regardless of whether the value appears controlled" not in prompt
