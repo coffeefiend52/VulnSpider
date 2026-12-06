@@ -41,8 +41,16 @@ to localhost. Don't expose it to a network without putting it behind TLS.
   Events, including every page that was found but not scanned (failed to
   load, not HTML, redirected off-site, blocked by robots.txt) and how many
   links the page limit left unvisited.
-- Saves every scan to a local SQLite database, grouped under its target.
-  Each distinct issue becomes one checklist item for that target, listing the
+- Saves every scan to a local SQLite database as it runs, grouped under its
+  target. A scan's results can be reopened later at `/scans/<id>` (also from
+  the checklist page's list of scans), and refreshing the page or opening
+  it in another tab mid-scan picks up from what's been saved and follows
+  the rest. A scan cut short by a server restart keeps what it had found
+  and is marked as interrupted.
+- Marks findings already decided on the checklist (confirmed, false
+  positive, fixed) in the results, with their notes; false positives are
+  shown faded.
+- Each distinct issue becomes one checklist item for that target, listing the
   pages it was seen on: a missing header is one site-wide item, and a bug in
   a shared script or a repeated template line is one item, not one per page.
   Re-scanning a target updates existing items and keeps the status and notes
@@ -84,15 +92,17 @@ flowchart TD
     subgraph Client["Client (React)"]
         signin["Sign in or create an account"]
         form["Scan form:<br/>URL, page and depth limits, model"]
-        results["Results view:<br/>pages appear as they arrive,<br/>progress bar until done"]
-        checklist["Checklist page:<br/>set status, add notes,<br/>export Markdown"]
+        results["Results view at /scans/&lt;id&gt;:<br/>pages appear as they arrive,<br/>progress bar until done"]
+        checklist["Checklist page:<br/>set status, add notes,<br/>open past scans,<br/>export Markdown"]
     end
 
     subgraph API["API (Flask)"]
         access["Session and Host<br/>allowlist check"]
         validate{"Input valid and<br/>model installed?"}
         sse["Stream events as<br/>Server-Sent Events"]
-        record["Save the scan<br/>(record_scan)"]
+        record["Save each event<br/>as it's sent"]
+        finish["Finish the scan:<br/>update the checklist"]
+        scanApi["GET /scans/&lt;id&gt;"]
         checklistApi["Checklist endpoints"]
     end
 
@@ -121,15 +131,26 @@ flowchart TD
     fetch -- "failed, not HTML<br/>or off-site: skipped" --> events
     frontier --> finished -- "done: certificate, robots.txt,<br/>pages not visited" --> events
     events --> sse --> results
-    sse -- "when the stream ends" --> record
-    record -- "one checklist item<br/>per distinct issue" --> db
+    sse --> record --> db
+    sse -- "when the stream ends" --> finish
+    finish -- "one checklist item<br/>per distinct issue" --> db
+    results -- "reopen, or follow<br/>a running scan" --> scanApi --> db
     checklist <--> checklistApi <--> db
 ```
 
 Each page is sent to the client as soon as it has been analysed, so results
-build up while the scan runs. The scan is saved once the stream ends, even if
-it failed partway, and each distinct issue it found (including a bad TLS
-certificate) is added to or updated on the target's checklist.
+build up while the scan runs. The scan is created as `running` when the
+stream starts (the first event, `started`, carries its id), and each event
+is saved as it's sent. When the stream ends, the scan is marked `complete`,
+`failed`, or `stopped` (the client went away), and each distinct issue it
+found (including a bad TLS certificate) is added to or updated on the
+target's checklist. A running scan records a heartbeat every 30 seconds; one
+that stops (the server died) is marked `interrupted` the next time scans are
+read, and its findings so far go on the checklist then.
+
+Saved results include each page's HTML, so the Code View works when a scan
+is reopened. Request headers sent with a scan (which may carry credentials)
+aren't saved, but pages fetched with them are.
 
 ## Prerequisites
 
@@ -262,6 +283,7 @@ VITE_API_URL=http://localhost:5000
 | `/models`                                        | GET    | Lists available Ollama models                                  |
 | `/targets`                                       | GET    | Lists targets, with a count of scans for each                  |
 | `/targets/<id>/scans`                            | GET    | Lists scans for a target                                       |
+| `/scans/<id>`                                    | GET    | A saved scan's results; `?after=` returns only newer ones      |
 | `/targets/<id>/checklist`                        | GET    | Lists checklist items; optional `?status=` filter              |
 | `/targets/<id>/checklist/<fingerprint>`          | PATCH  | Updates an item's `status` and/or `notes`                      |
 | `/targets/<id>/checklist.md`                     | GET    | Exports the checklist as Markdown                              |

@@ -19,7 +19,7 @@ surfaces as an error instead of silently reaching the client malformed.
 from marshmallow import Schema, fields, validate
 
 from crawler.crawler import SKIP_REASONS
-from db import CHECKLIST_STATUSES
+from db import CHECKLIST_STATUSES, SCAN_STATUSES
 
 _SEVERITY = validate.OneOf(["critical", "high", "medium", "low", "info"])
 
@@ -73,6 +73,9 @@ class CodeFinding(Schema):
         metadata={"_jsonschema_type_mapping": _LINES_TYPE_MAPPING}, required=True
     )
     vulnerabilities = fields.List(fields.Nested(Vulnerability), required=True)
+    # The checklist item it belongs to (see db.annotate_fingerprints); only
+    # findings with vulnerabilities have one.
+    fingerprint = fields.Str()
 
 
 class CodeAnalysisError(Schema):
@@ -100,6 +103,7 @@ class HeaderFinding(Schema):
     severity = fields.Str(required=True, validate=_SEVERITY)
     description = fields.Str(required=True)
     recommendation = fields.Str(required=True)
+    fingerprint = fields.Str()
 
 
 class CookieIssue(Schema):
@@ -107,6 +111,7 @@ class CookieIssue(Schema):
     attribute = fields.Str(required=True)
     description = fields.Str(required=True)
     recommendation = fields.Str(required=True)
+    fingerprint = fields.Str()
 
 
 class CookieFinding(Schema):
@@ -124,6 +129,7 @@ class PrefilterCandidate(Schema):
     snippet = fields.Str(required=True)
     description = fields.Str(required=True)
     recommendation = fields.Str(required=True)
+    fingerprint = fields.Str()
 
 
 class Site(Schema):
@@ -191,6 +197,14 @@ class SseErrorEvent(Schema):
     message = fields.Str(required=True)
 
 
+class SseStartedEvent(Schema):
+    """First event of a scan: where it's saved, so it can be reopened."""
+
+    type = fields.Str(required=True, validate=validate.OneOf(["started"]))
+    scan_id = fields.Int(required=True)
+    target_id = fields.Int(required=True)
+
+
 class ModelsResponse(Schema):
     models = fields.List(fields.Str(), required=True)
     default = fields.Str(required=True)
@@ -214,12 +228,29 @@ class Scan(Schema):
     options = fields.Dict(
         keys=fields.Str(), required=True, values=fields.Raw(allow_none=True)
     )
-    status = fields.Str(
-        required=True, validate=validate.OneOf(["running", "complete", "failed"])
-    )
+    status = fields.Str(required=True, validate=validate.OneOf(SCAN_STATUSES))
     # None for scans recorded before these were tracked.
     page_count = fields.Int(allow_none=True, required=True)
     skipped_count = fields.Int(allow_none=True, required=True)
+
+
+class ScanSummary(Scan):
+    target_id = fields.Int(required=True)
+    base_url = fields.Str(required=True)
+    # False for scans recorded before results were saved: only their
+    # checklist items are left.
+    results_stored = fields.Bool(required=True)
+
+
+class ScanResults(Schema):
+    """A saved scan, or the part of it after the "after" the client sent."""
+
+    scan = fields.Nested(ScanSummary, required=True)
+    pages = fields.List(fields.Nested(Site), required=True)
+    skipped = fields.List(fields.Nested(SseSkippedEvent), required=True)
+    done = fields.Nested(SseDoneEvent, allow_none=True, required=True)
+    # Pass as ?after= to get only what arrives later.
+    last_seq = fields.Int(required=True)
 
 
 class ChecklistItem(Schema):
@@ -265,4 +296,5 @@ SSE_EVENT_SCHEMAS = {
     "error": SseErrorEvent,
     "page": SsePageEvent,
     "skipped": SseSkippedEvent,
+    "started": SseStartedEvent,
 }

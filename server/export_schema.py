@@ -14,6 +14,7 @@ from marshmallow_jsonschema import JSONSchema
 from schemas import (
     ChecklistResponse,
     ModelsResponse,
+    ScanResults,
     ScansResponse,
     SessionResponse,
     Site,
@@ -21,6 +22,7 @@ from schemas import (
     SseErrorEvent,
     SsePageEvent,
     SseSkippedEvent,
+    SseStartedEvent,
     TargetsResponse,
 )
 
@@ -30,6 +32,7 @@ from schemas import (
 _ENTRY_POINTS = {
     "ChecklistResponse": ChecklistResponse,
     "ModelsResponse": ModelsResponse,
+    "ScanResults": ScanResults,
     "ScansResponse": ScansResponse,
     "SessionResponse": SessionResponse,
     "Site": Site,
@@ -37,6 +40,7 @@ _ENTRY_POINTS = {
     "SseErrorEvent": SseErrorEvent,
     "SsePageEvent": SsePageEvent,
     "SseSkippedEvent": SseSkippedEvent,
+    "SseStartedEvent": SseStartedEvent,
     "TargetsResponse": TargetsResponse,
 }
 

@@ -67,6 +67,28 @@ describe('ChecklistPage', () => {
     expect(screen.getByText(/\/ · dom-sink/)).toBeTruthy();
   });
 
+  it('opens a scan from the list of scans', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/targets')) return jsonResponse({ targets: [target] });
+        if (url.endsWith('/scans')) return jsonResponse({ scans: [scan] });
+        if (url.endsWith('/checklist')) return jsonResponse({ items: [item] });
+        throw new Error(`unexpected ${url}`);
+      }),
+    );
+    const onOpenScan = vi.fn();
+    render(
+      <MantineProvider>
+        <ChecklistPage onOpenScan={onOpenScan} />
+      </MantineProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Open scan from/ }));
+
+    expect(onOpenScan).toHaveBeenCalledWith(1);
+  });
+
   it('flags items the latest scan no longer found or did not recheck', async () => {
     const items = [
       item,

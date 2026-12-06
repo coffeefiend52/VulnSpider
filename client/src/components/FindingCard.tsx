@@ -5,7 +5,9 @@ import type { CodeFinding } from '../types';
 import { getTypeIcon } from '../utils/findingIcons';
 import { formatLines } from '../utils/lineRanges';
 import { plural } from '../utils/plural';
+import { dismissedClass, useVerdict } from '../utils/verdicts';
 import { HighlightedCode } from './HighlightedCode';
+import { VerdictBadge } from './Verdict';
 import { VulnerabilityList } from './VulnerabilityList';
 
 interface FindingCardProps {
@@ -15,6 +17,7 @@ interface FindingCardProps {
 
 export function FindingCard({ finding, value }: FindingCardProps) {
   const vulnCount = finding.vulnerabilities.length;
+  const verdict = useVerdict(finding.fingerprint);
   const lines = Array.isArray(finding.lines) ? finding.lines : [finding.lines];
   // Script findings' lines count within that script, not the page.
   const location = [finding.source === 'page' ? null : finding.source, formatLines(lines) || null]
@@ -22,7 +25,10 @@ export function FindingCard({ finding, value }: FindingCardProps) {
     .join(', ');
 
   return (
-    <Accordion.Item className={vulnCount > 0 ? 'has-vuln' : ''} value={value}>
+    <Accordion.Item
+      className={[vulnCount > 0 ? 'has-vuln' : '', dismissedClass(verdict)].join(' ').trim()}
+      value={value}
+    >
       <Accordion.Control>
         <Group gap="sm">
           <Text size="sm">{getTypeIcon(finding.type)}</Text>
@@ -37,6 +43,7 @@ export function FindingCard({ finding, value }: FindingCardProps) {
               ⚠️ {plural(vulnCount, 'vuln')}
             </Badge>
           )}
+          <VerdictBadge fingerprint={finding.fingerprint} />
         </Group>
       </Accordion.Control>
       <Accordion.Panel>

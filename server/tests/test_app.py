@@ -73,8 +73,8 @@ class TestCrawlEndpoint:
         assert response.mimetype == "text/event-stream"
 
         events = _sse_events(response)
-        assert [e["type"] for e in events] == ["page", "done"]
-        assert events[0]["page"]["path"] == "/"
+        assert [e["type"] for e in events] == ["started", "page", "done"]
+        assert events[1]["page"]["path"] == "/"
 
     def test_generator_error_becomes_sse_error_event(self, client, monkeypatch):
         def fake_crawl_website_stream(url, base_url, **kwargs):
@@ -104,9 +104,10 @@ class TestCrawlEndpoint:
 
         response = client.post("/crawl", json={"url": "https://example.com"})
 
-        events = _sse_events(response)
-        assert events == [{"message": events[0]["message"], "type": "error"}]
-        assert "html_content" in events[0]["message"]
+        started, error = _sse_events(response)
+        assert started["type"] == "started"
+        assert error == {"message": error["message"], "type": "error"}
+        assert "html_content" in error["message"]
 
     def test_rejects_invalid_url(self, client):
         response = client.post("/crawl", json={"url": "not-a-url"})
@@ -323,9 +324,9 @@ class TestSkippedPagesInTheStream:
 
         events = _sse_events(client.post("/crawl", json={"url": "https://ex.com"}))
 
-        assert [e["type"] for e in events] == ["page", "skipped", "done"]
-        assert events[1]["reason"] == "fetch_failed"
-        assert events[2]["pages_not_visited"] == 4
+        assert [e["type"] for e in events] == ["started", "page", "skipped", "done"]
+        assert events[2]["reason"] == "fetch_failed"
+        assert events[3]["pages_not_visited"] == 4
         target_id = client.get("/targets").get_json()["targets"][0]["id"]
         (scan,) = client.get(f"/targets/{target_id}/scans").get_json()["scans"]
         assert (scan["page_count"], scan["skipped_count"]) == (1, 1)

@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import threading
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
@@ -20,6 +21,7 @@ from schemas import (
     SSE_EVENT_SCHEMAS,
     ChecklistResponse,
     ModelsResponse,
+    ScanResults,
     ScansResponse,
     SessionResponse,
     TargetsResponse,
@@ -70,9 +72,13 @@ def enforce_access_control():
     # Every /targets/<id>/... route is scoped to the signed-in user here, in
     # one place, so a new route can't forget the check. Someone else's target
     # is reported as missing rather than forbidden, to not reveal it exists.
-    target_id = (request.view_args or {}).get("target_id")
+    view_args = request.view_args or {}
+    target_id = view_args.get("target_id")
     if target_id is not None and not db.target_belongs_to(target_id, user["id"]):
         return jsonify({"error": "target not found"}), 404
+    scan_id = view_args.get("scan_id")
+    if scan_id is not None and not db.scan_belongs_to(scan_id, user["id"]):
+        return jsonify({"error": "scan not found"}), 404
     return None
 
 
@@ -247,25 +253,41 @@ def crawl():
         return jsonify({"error": {"model": [message]}}), 400
     params["model"] = model
 
+    # Request headers (which may carry credentials) are deliberately left out.
     options = {
         "max_depth": params["max_depth"],
         "max_pages": params["max_pages"],
         "model": params["model"],
         "respect_robots": params["respect_robots"],
+        "url": params["url"],
     }
 
     started_at = datetime.now(UTC).isoformat()
     user_id = g.user["id"]
+    base_url = params["base_url"]
+
+    def send(event):
+        return f"data: {json.dumps(_validate_sse_event(event))}\n\n"
 
     def generate():
-        pages = []
-        skipped_count = 0
-        certificate = None
+        # Created here rather than before the response, so a scan only exists
+        # once its stream does, and is always finished below.
+        try:
+            scan_id, target_id = db.start_scan(
+                user_id, base_url, options, started_at=started_at
+            )
+        except Exception as e:
+            logger.exception("Failed to start scan for %s", base_url)
+            yield send({"message": f"Couldn't save the scan: {e}", "type": "error"})
+            return
+
+        stop_heartbeat = _start_heartbeat(scan_id)
         status = "failed"
         try:
+            yield send({"scan_id": scan_id, "target_id": target_id, "type": "started"})
             for event in crawl_website_stream(
                 params["url"],
-                params["base_url"],
+                base_url,
                 headers=params["headers"],
                 max_depth=params["max_depth"],
                 max_pages=params["max_pages"],
@@ -273,30 +295,26 @@ def crawl():
                 respect_robots=params["respect_robots"],
             ):
                 if event["type"] == "page":
-                    pages.append(event["page"])
-                elif event["type"] == "skipped":
-                    skipped_count += 1
-                elif event["type"] == "done":
-                    certificate = event["certificate"]
-                yield f"data: {json.dumps(_validate_sse_event(event))}\n\n"
+                    event = {
+                        **event,
+                        "page": db.annotate_fingerprints(base_url, event["page"]),
+                    }
+                validated = _validate_sse_event(event)
+                _save_event(scan_id, base_url, validated)
+                yield f"data: {json.dumps(validated)}\n\n"
             status = "complete"
+        except GeneratorExit:
+            # The client went away: Stop scan, a closed tab, a lost network.
+            status = "stopped"
+            raise
         except Exception as e:
-            error_event = _validate_sse_event({"message": str(e), "type": "error"})
-            yield f"data: {json.dumps(error_event)}\n\n"
+            yield send({"message": str(e), "type": "error"})
         finally:
+            stop_heartbeat()
             try:
-                db.record_scan(
-                    user_id,
-                    params["base_url"],
-                    options,
-                    pages,
-                    status,
-                    certificate=certificate,
-                    skipped_count=skipped_count,
-                    started_at=started_at,
-                )
+                db.finish_scan(scan_id, status)
             except Exception:
-                logger.exception("Failed to record scan for %s", params["base_url"])
+                logger.exception("Failed to finish scan %s", scan_id)
 
     return Response(
         stream_with_context(generate()),
@@ -306,6 +324,33 @@ def crawl():
         },
         mimetype="text/event-stream",
     )
+
+
+def _save_event(scan_id: int, base_url: str, event: dict) -> None:
+    """Save a stream event. A failure is logged, not sent: the scan can go
+    on, only reopening it later will be missing this event."""
+    try:
+        db.record_event(scan_id, base_url, event)
+    except Exception:
+        logger.exception("Failed to save a %s event of scan %s", event["type"], scan_id)
+
+
+def _start_heartbeat(scan_id: int):
+    """Mark the scan alive every db.HEARTBEAT_SECONDS, from a thread of its
+    own: one page can take minutes to analyse, longer than the time after
+    which a silent scan counts as interrupted. Returns a function that stops
+    it."""
+    stopped = threading.Event()
+
+    def beat():
+        while not stopped.wait(db.HEARTBEAT_SECONDS):
+            try:
+                db.touch_scan(scan_id)
+            except Exception:
+                logger.exception("Heartbeat failed for scan %s", scan_id)
+
+    threading.Thread(daemon=True, name=f"scan-{scan_id}-heartbeat", target=beat).start()
+    return stopped.set
 
 
 def _installed_models() -> list[str]:
@@ -363,6 +408,15 @@ def get_targets():
 @app.route("/targets/<int:target_id>/scans", methods=["GET"])
 def get_scans(target_id):
     return _validated_json(ScansResponse, {"scans": db.list_scans(target_id)})
+
+
+@app.route("/scans/<int:scan_id>", methods=["GET"])
+def get_scan(scan_id):
+    after = request.args.get("after", default=0, type=int)
+    results = db.get_scan_results(scan_id, after=max(after, 0))
+    if results is None:
+        return jsonify({"error": "scan not found"}), 404
+    return _validated_json(ScanResults, results)
 
 
 @app.route("/targets/<int:target_id>/checklist", methods=["GET"])

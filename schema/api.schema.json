@@ -117,94 +117,193 @@
       ],
       "additionalProperties": false
     },
-    "Scan": {
+    "SseDoneEvent": {
       "properties": {
-        "finished_at": {
+        "certificate": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "pages_not_visited": {
+          "type": "integer"
+        },
+        "robots_txt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RobotsTxtResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        }
+      },
+      "type": "object",
+      "required": [
+        "certificate",
+        "pages_not_visited",
+        "robots_txt",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "RobotsTxtResult": {
+      "properties": {
+        "crawl_delay": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "found": {
+          "type": "boolean"
+        },
+        "raw": {
           "type": [
             "string",
             "null"
           ]
         },
-        "id": {
-          "type": "integer"
-        },
-        "options": {
-          "type": "object",
-          "additionalProperties": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "page_count": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "skipped_count": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "started_at": {
-          "type": "string"
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "running",
-            "complete",
-            "failed"
-          ]
-        }
-      },
-      "type": "object",
-      "required": [
-        "finished_at",
-        "id",
-        "options",
-        "page_count",
-        "skipped_count",
-        "started_at",
-        "status"
-      ],
-      "additionalProperties": false
-    },
-    "ScansResponse": {
-      "properties": {
-        "scans": {
+        "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/Scan"
+            "$ref": "#/definitions/RobotsTxtRule"
           }
+        },
+        "sitemaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unreachable": {
+          "type": "boolean"
         }
       },
       "type": "object",
       "required": [
-        "scans"
+        "crawl_delay",
+        "found",
+        "raw",
+        "rules",
+        "sitemaps",
+        "unreachable"
       ],
       "additionalProperties": false
     },
-    "SessionResponse": {
+    "RobotsTxtRule": {
       "properties": {
-        "username": {
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "disallowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "user_agent": {
           "type": "string"
         }
       },
       "type": "object",
       "required": [
-        "username"
+        "allowed",
+        "disallowed",
+        "user_agent"
+      ],
+      "additionalProperties": false
+    },
+    "Site": {
+      "properties": {
+        "code_analysis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CodeFinding"
+          }
+        },
+        "code_analysis_errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CodeAnalysisError"
+          }
+        },
+        "cookie_analysis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CookieFinding"
+          }
+        },
+        "header_analysis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HeaderFinding"
+          }
+        },
+        "html_content": {
+          "type": "string"
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Link"
+          }
+        },
+        "path": {
+          "type": "string"
+        },
+        "prefilter_candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PrefilterCandidate"
+          }
+        },
+        "response_headers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "truncated_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TruncatedSource"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "code_analysis",
+        "code_analysis_errors",
+        "cookie_analysis",
+        "header_analysis",
+        "html_content",
+        "links",
+        "path",
+        "prefilter_candidates",
+        "response_headers",
+        "truncated_sources"
       ],
       "additionalProperties": false
     },
     "CodeFinding": {
       "properties": {
         "content": {
+          "type": "string"
+        },
+        "fingerprint": {
           "type": "string"
         },
         "lines": {
@@ -327,6 +426,9 @@
         "description": {
           "type": "string"
         },
+        "fingerprint": {
+          "type": "string"
+        },
         "recommendation": {
           "type": "string"
         },
@@ -353,6 +455,9 @@
     "HeaderFinding": {
       "properties": {
         "description": {
+          "type": "string"
+        },
+        "fingerprint": {
           "type": "string"
         },
         "header": {
@@ -417,6 +522,9 @@
         "description": {
           "type": "string"
         },
+        "fingerprint": {
+          "type": "string"
+        },
         "kind": {
           "type": "string"
         },
@@ -479,184 +587,241 @@
       ],
       "additionalProperties": false
     },
-    "Site": {
+    "ScanSummary": {
       "properties": {
-        "code_analysis": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/CodeFinding"
-          }
-        },
-        "code_analysis_errors": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/CodeAnalysisError"
-          }
-        },
-        "cookie_analysis": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/CookieFinding"
-          }
-        },
-        "header_analysis": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/HeaderFinding"
-          }
-        },
-        "html_content": {
+        "base_url": {
           "type": "string"
         },
-        "links": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/Link"
-          }
-        },
-        "path": {
-          "type": "string"
-        },
-        "prefilter_candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/PrefilterCandidate"
-          }
-        },
-        "response_headers": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "truncated_sources": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/TruncatedSource"
-          }
-        }
-      },
-      "type": "object",
-      "required": [
-        "code_analysis",
-        "code_analysis_errors",
-        "cookie_analysis",
-        "header_analysis",
-        "html_content",
-        "links",
-        "path",
-        "prefilter_candidates",
-        "response_headers",
-        "truncated_sources"
-      ],
-      "additionalProperties": false
-    },
-    "RobotsTxtResult": {
-      "properties": {
-        "crawl_delay": {
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "float"
-        },
-        "found": {
-          "type": "boolean"
-        },
-        "raw": {
+        "finished_at": {
           "type": [
             "string",
             "null"
           ]
         },
-        "rules": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/RobotsTxtRule"
+        "id": {
+          "type": "integer"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
           }
         },
-        "sitemaps": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "page_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
         },
-        "unreachable": {
+        "results_stored": {
           "type": "boolean"
+        },
+        "skipped_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "complete",
+            "failed",
+            "stopped",
+            "interrupted"
+          ]
+        },
+        "target_id": {
+          "type": "integer"
         }
       },
       "type": "object",
       "required": [
-        "crawl_delay",
-        "found",
-        "raw",
-        "rules",
-        "sitemaps",
-        "unreachable"
+        "base_url",
+        "finished_at",
+        "id",
+        "options",
+        "page_count",
+        "results_stored",
+        "skipped_count",
+        "started_at",
+        "status",
+        "target_id"
       ],
       "additionalProperties": false
     },
-    "RobotsTxtRule": {
+    "SseSkippedEvent": {
       "properties": {
-        "allowed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "message": {
+          "type": "string"
         },
-        "disallowed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "path": {
+          "type": "string"
         },
-        "user_agent": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "error",
+            "fetch_failed",
+            "not_html",
+            "off_site",
+            "robots"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "skipped"
+          ]
+        },
+        "url": {
           "type": "string"
         }
       },
       "type": "object",
       "required": [
-        "allowed",
-        "disallowed",
-        "user_agent"
+        "message",
+        "path",
+        "reason",
+        "type",
+        "url"
       ],
       "additionalProperties": false
     },
-    "SseDoneEvent": {
+    "ScanResults": {
       "properties": {
-        "certificate": {
-          "additionalProperties": true,
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "pages_not_visited": {
-          "type": "integer"
-        },
-        "robots_txt": {
+        "done": {
           "anyOf": [
             {
-              "$ref": "#/definitions/RobotsTxtResult"
+              "$ref": "#/definitions/SseDoneEvent"
             },
             {
               "type": "null"
             }
           ]
         },
-        "type": {
+        "last_seq": {
+          "type": "integer"
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Site"
+          }
+        },
+        "scan": {
+          "$ref": "#/definitions/ScanSummary"
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SseSkippedEvent"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "done",
+        "last_seq",
+        "pages",
+        "scan",
+        "skipped"
+      ],
+      "additionalProperties": false
+    },
+    "Scan": {
+      "properties": {
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "page_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "skipped_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
           "type": "string",
           "enum": [
-            "done"
+            "running",
+            "complete",
+            "failed",
+            "stopped",
+            "interrupted"
           ]
         }
       },
       "type": "object",
       "required": [
-        "certificate",
-        "pages_not_visited",
-        "robots_txt",
-        "type"
+        "finished_at",
+        "id",
+        "options",
+        "page_count",
+        "skipped_count",
+        "started_at",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "ScansResponse": {
+      "properties": {
+        "scans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Scan"
+          }
+        }
+      },
+      "type": "object",
+      "required": [
+        "scans"
+      ],
+      "additionalProperties": false
+    },
+    "SessionResponse": {
+      "properties": {
+        "username": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "required": [
+        "username"
       ],
       "additionalProperties": false
     },
@@ -698,41 +863,26 @@
       ],
       "additionalProperties": false
     },
-    "SseSkippedEvent": {
+    "SseStartedEvent": {
       "properties": {
-        "message": {
-          "type": "string"
+        "scan_id": {
+          "type": "integer"
         },
-        "path": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string",
-          "enum": [
-            "error",
-            "fetch_failed",
-            "not_html",
-            "off_site",
-            "robots"
-          ]
+        "target_id": {
+          "type": "integer"
         },
         "type": {
           "type": "string",
           "enum": [
-            "skipped"
+            "started"
           ]
-        },
-        "url": {
-          "type": "string"
         }
       },
       "type": "object",
       "required": [
-        "message",
-        "path",
-        "reason",
-        "type",
-        "url"
+        "scan_id",
+        "target_id",
+        "type"
       ],
       "additionalProperties": false
     },
@@ -783,6 +933,9 @@
     "ModelsResponse": {
       "$ref": "#/definitions/ModelsResponse"
     },
+    "ScanResults": {
+      "$ref": "#/definitions/ScanResults"
+    },
     "ScansResponse": {
       "$ref": "#/definitions/ScansResponse"
     },
@@ -800,6 +953,9 @@
     },
     "SseSkippedEvent": {
       "$ref": "#/definitions/SseSkippedEvent"
+    },
+    "SseStartedEvent": {
+      "$ref": "#/definitions/SseStartedEvent"
     },
     "TargetsResponse": {
       "$ref": "#/definitions/TargetsResponse"

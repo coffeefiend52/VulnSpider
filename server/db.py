@@ -8,6 +8,12 @@ page out, so an issue seen on many pages is one item (listing those pages),
 and re-scanning the same target updates existing items and keeps any status
 or notes you've already recorded.
 
+A scan is saved as it runs: start_scan creates it as "running", each stream
+event is stored by record_event (so the scan can be shown again later, see
+get_scan_results), and finish_scan sets the outcome and updates the
+checklist. A scan whose server died mid-way stops sending heartbeats and is
+marked "interrupted" (expire_stale_scans), keeping what it had found.
+
 Targets belong to an account (see accounts.py), so each user has their own
 targets, scans and checklist. Databases from before accounts existed are
 migrated in place; their targets have no owner until the first account is
@@ -20,9 +26,10 @@ import hashlib
 import json
 import os
 import sqlite3
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from analysis.certificate_analysis import (
     certificate_findings,
@@ -32,6 +39,16 @@ from analysis.certificate_analysis import (
 DB_PATH = os.environ.get("SCAN_DB_PATH", "scans.sqlite3")
 
 CHECKLIST_STATUSES = ("open", "confirmed", "false_positive", "fixed")
+
+# "stopped": the client went away mid-scan (Stop scan, closed tab).
+# "interrupted": the server stopped mid-scan (restart, crash); see
+# expire_stale_scans.
+SCAN_STATUSES = ("running", "complete", "failed", "stopped", "interrupted")
+
+# How often a running scan records that it's still alive, and how long
+# without that before it counts as interrupted.
+HEARTBEAT_SECONDS = 30
+_STALE_AFTER = timedelta(seconds=HEARTBEAT_SECONDS * 4)
 
 _SEVERITY_RANK = {"critical": 4, "high": 3, "info": 0, "low": 1, "medium": 2}
 
@@ -96,7 +113,19 @@ CREATE TABLE IF NOT EXISTS scan (
     options TEXT NOT NULL,
     status TEXT NOT NULL,
     page_count INTEGER,
-    skipped_count INTEGER
+    skipped_count INTEGER,
+    heartbeat_at TEXT,
+    results_stored INTEGER NOT NULL DEFAULT 0
+);
+
+-- The scan's stream events (page, skipped, done) as sent to the client,
+-- zlib-compressed JSON, so a finished or running scan can be shown again.
+CREATE TABLE IF NOT EXISTS scan_event (
+    scan_id INTEGER NOT NULL REFERENCES scan(id),
+    seq INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    payload BLOB NOT NULL,
+    PRIMARY KEY (scan_id, seq)
 );
 
 CREATE TABLE IF NOT EXISTS observation (
@@ -197,12 +226,16 @@ def _observation_identity(base_url: str, obs) -> tuple[str, str, str]:
         key_kind, key_text = "llm", _llm_anchor(obs["snippet"])
     else:
         key_kind, key_text = obs["kind"], obs["snippet"]
-    if obs["source"] == "rule" and obs["kind"] in ("header", "cookie", "certificate"):
-        scope = "site"
-    else:
-        scope = "page" if obs["resource"] == "page" else "script"
     fingerprint = _fingerprint(base_url, obs["resource"], key_kind, key_text)
-    return fingerprint, scope, obs["resource"]
+    return fingerprint, _observation_scope(obs), obs["resource"]
+
+
+def _observation_scope(obs) -> str:
+    """The checklist scope of a stored observation; mirrors
+    _observations_from_page."""
+    if obs["source"] == "rule" and obs["kind"] in ("header", "cookie", "certificate"):
+        return "site"
+    return "page" if obs["resource"] == "page" else "script"
 
 
 def _merge_items(items: list[dict]) -> dict:
@@ -300,11 +333,26 @@ def _migrate_scan_counts(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_scan_progress(conn: sqlite3.Connection) -> None:
+    """Add scan.heartbeat_at/results_stored. Older scans were recorded only
+    once finished and kept no results, so they get NULL and 0."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(scan)")}
+    if not columns or "results_stored" in columns:
+        return
+    conn.executescript(
+        "BEGIN;"
+        "ALTER TABLE scan ADD COLUMN heartbeat_at TEXT;"
+        "ALTER TABLE scan ADD COLUMN results_stored INTEGER NOT NULL DEFAULT 0;"
+        "COMMIT;"
+    )
+
+
 def init_db(path: str | None = None) -> None:
     with _connect(path) as conn:
         _migrate_target_ownership(conn)
         _migrate_checklist_scope(conn)
         _migrate_scan_counts(conn)
+        _migrate_scan_progress(conn)
         conn.executescript(_SCHEMA)
 
 
@@ -344,6 +392,71 @@ def _group_llm_findings(page: dict) -> dict[tuple[str, str], list[dict]]:
         key = (finding.get("source", "page"), _llm_anchor(finding["content"]))
         groups.setdefault(key, []).append(finding)
     return groups
+
+
+def _header_snippet(header: dict) -> str:
+    state = header["value"] if header["present"] else "missing"
+    return f"{header['header']}: {state}"
+
+
+def _cookie_snippet(cookie: dict, issue: dict) -> str:
+    return f"{cookie['name']} lacks {issue['attribute']}"
+
+
+def annotate_fingerprints(base_url: str, page: dict) -> dict:
+    """A copy of *page* whose findings carry the fingerprint of the checklist
+    item they belong to, so the client can show what was already decided
+    about them. Mirrors the identities _observations_from_page gives them;
+    LLM findings without vulnerabilities aren't checklist items and get none.
+    """
+
+    def fingerprint(resource, kind, text):
+        return _fingerprint(base_url, resource, kind, text)
+
+    annotated = dict(page)
+    if "code_analysis" in page:
+        annotated["code_analysis"] = [
+            (
+                {
+                    **f,
+                    "fingerprint": fingerprint(
+                        f.get("source", "page"),
+                        "llm",
+                        _llm_anchor(f.get("content", "")),
+                    ),
+                }
+                if f.get("vulnerabilities")
+                else f
+            )
+            for f in page["code_analysis"]
+        ]
+    if "prefilter_candidates" in page:
+        annotated["prefilter_candidates"] = [
+            {**c, "fingerprint": fingerprint(c["source"], c["kind"], c["snippet"])}
+            for c in page["prefilter_candidates"]
+        ]
+    if "header_analysis" in page:
+        annotated["header_analysis"] = [
+            {**h, "fingerprint": fingerprint("page", "header", _header_snippet(h))}
+            for h in page["header_analysis"]
+        ]
+    if "cookie_analysis" in page:
+        annotated["cookie_analysis"] = [
+            {
+                **cookie,
+                "issues": [
+                    {
+                        **issue,
+                        "fingerprint": fingerprint(
+                            "page", "cookie", _cookie_snippet(cookie, issue)
+                        ),
+                    }
+                    for issue in cookie["issues"]
+                ],
+            }
+            for cookie in page["cookie_analysis"]
+        ]
+    return annotated
 
 
 def _observations_from_page(base_url: str, page: dict) -> list[dict]:
@@ -428,7 +541,7 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
             "header",
             f"{h['header']} {state}",
             None,
-            f"{h['header']}: {state}",
+            _header_snippet(h),
             h["severity"],
             h["description"],
             h["recommendation"],
@@ -443,7 +556,7 @@ def _observations_from_page(base_url: str, page: dict) -> list[dict]:
                 "cookie",
                 f"Cookie {cookie['name']} lacks {issue['attribute']}",
                 None,
-                f"{cookie['name']} lacks {issue['attribute']}",
+                _cookie_snippet(cookie, issue),
                 issue["severity"],
                 issue["description"],
                 issue["recommendation"],
@@ -497,6 +610,202 @@ def target_belongs_to(target_id: int, user_id: int, path: str | None = None) -> 
     return row is not None
 
 
+def scan_belongs_to(scan_id: int, user_id: int, path: str | None = None) -> bool:
+    with _connect(path) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM scan s JOIN target t ON t.id = s.target_id "
+            "WHERE s.id = ? AND t.user_id = ?",
+            (scan_id, user_id),
+        ).fetchone()
+    return row is not None
+
+
+def start_scan(
+    user_id: int,
+    base_url: str,
+    options: dict,
+    *,
+    path: str | None = None,
+    started_at: str | None = None,
+) -> tuple[int, int]:
+    """Create a running scan, ready for record_event; returns (scan id,
+    target id). The checklist isn't touched until finish_scan."""
+    now = _now()
+    with _connect(path) as conn:
+        target_id = _get_or_create_target(conn, user_id, base_url)
+        cur = conn.execute(
+            "INSERT INTO scan (target_id, started_at, options, status, page_count, "
+            "skipped_count, heartbeat_at, results_stored) "
+            "VALUES (?, ?, ?, 'running', 0, 0, ?, 1)",
+            (target_id, started_at or now, json.dumps(options), now),
+        )
+        return cur.lastrowid, target_id
+
+
+def touch_scan(scan_id: int, path: str | None = None) -> None:
+    """Record that a running scan is still alive (see expire_stale_scans)."""
+    with _connect(path) as conn:
+        conn.execute(
+            "UPDATE scan SET heartbeat_at = ? WHERE id = ? AND status = 'running'",
+            (_now(), scan_id),
+        )
+
+
+def record_event(
+    scan_id: int, base_url: str, event: dict, path: str | None = None
+) -> None:
+    """Store one stream event of a running scan, and what it found.
+
+    *event* is a "page", "skipped" or "done" event as sent to the client.
+    """
+    with _connect(path) as conn:
+        _store_event(conn, scan_id, event)
+        if event["type"] == "page":
+            page = event["page"]
+            _store_observations(conn, scan_id, _observations_from_page(base_url, page))
+            conn.execute(
+                "INSERT OR IGNORE INTO scan_page (scan_id, path) VALUES (?, ?)",
+                (scan_id, page["path"]),
+            )
+            conn.execute(
+                "UPDATE scan SET page_count = page_count + 1 WHERE id = ?", (scan_id,)
+            )
+        elif event["type"] == "skipped":
+            conn.execute(
+                "UPDATE scan SET skipped_count = skipped_count + 1 WHERE id = ?",
+                (scan_id,),
+            )
+        elif event["type"] == "done":
+            _store_certificate(conn, scan_id, base_url, event.get("certificate"))
+        conn.execute(
+            "UPDATE scan SET heartbeat_at = ? WHERE id = ? AND status = 'running'",
+            (_now(), scan_id),
+        )
+
+
+def finish_scan(scan_id: int, status: str, path: str | None = None) -> None:
+    """Set a scan's outcome and bring the target's checklist up to date
+    with everything it found, however far it got."""
+    if status not in SCAN_STATUSES or status == "running":
+        raise ValueError(f"not a finished scan status: {status}")
+    with _connect(path) as conn:
+        conn.execute(
+            "UPDATE scan SET status = ?, finished_at = ? WHERE id = ?",
+            (status, _now(), scan_id),
+        )
+        _update_checklist(conn, scan_id)
+
+
+def expire_stale_scans(path: str | None = None) -> None:
+    """Mark running scans that stopped sending heartbeats as interrupted.
+
+    That happens when the server process died mid-scan, so the scan's own
+    finish_scan never ran. Their checklist updates are applied now. Done
+    lazily, when scans are read, rather than at startup: with several
+    workers, one starting up can't tell another's live scans from dead ones.
+    """
+    cutoff = (datetime.now(UTC) - _STALE_AFTER).isoformat()
+    with _connect(path) as conn:
+        expired = conn.execute(
+            "UPDATE scan SET status = 'interrupted', finished_at = heartbeat_at "
+            "WHERE status = 'running' AND heartbeat_at < ? RETURNING id",
+            (cutoff,),
+        ).fetchall()
+        for row in expired:
+            _update_checklist(conn, row["id"])
+
+
+def _store_event(conn: sqlite3.Connection, scan_id: int, event: dict) -> None:
+    (seq,) = conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM scan_event WHERE scan_id = ?",
+        (scan_id,),
+    ).fetchone()
+    payload = zlib.compress(json.dumps(event).encode("utf-8"))
+    conn.execute(
+        "INSERT INTO scan_event (scan_id, seq, type, payload) VALUES (?, ?, ?, ?)",
+        (scan_id, seq, event["type"], payload),
+    )
+
+
+def _store_observations(
+    conn: sqlite3.Connection, scan_id: int, observations: list[dict]
+) -> None:
+    conn.executemany(
+        "INSERT INTO observation (scan_id, fingerprint, source, page_path, "
+        "resource, kind, title, line, snippet, severity, description, "
+        "recommendation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                scan_id,
+                obs["fingerprint"],
+                obs["source"],
+                obs["page_path"],
+                obs["resource"],
+                obs["kind"],
+                obs["title"],
+                obs["line"],
+                obs["snippet"],
+                obs["severity"],
+                obs["description"],
+                obs["recommendation"],
+            )
+            for obs in observations
+        ],
+    )
+
+
+def _store_certificate(
+    conn: sqlite3.Connection, scan_id: int, base_url: str, certificate: dict | None
+) -> None:
+    _store_observations(
+        conn, scan_id, _observations_from_certificate(base_url, certificate)
+    )
+    if certificate_was_examined(certificate):
+        conn.execute(
+            "INSERT OR IGNORE INTO scan_page (scan_id, path) VALUES (?, ?)",
+            (scan_id, _SITE_PATH),
+        )
+
+
+def _update_checklist(conn: sqlite3.Connection, scan_id: int) -> None:
+    """Upsert one checklist item per issue the scan saw, not per sighting:
+    an issue seen on many pages keeps the worst severity any of them
+    reported. Status and notes already recorded are kept. Safe to repeat."""
+    (target_id,) = conn.execute(
+        "SELECT target_id FROM scan WHERE id = ?", (scan_id,)
+    ).fetchone()
+    issues: dict[str, sqlite3.Row] = {}
+    for obs in conn.execute(
+        "SELECT * FROM observation WHERE scan_id = ? ORDER BY id", (scan_id,)
+    ):
+        current = issues.get(obs["fingerprint"])
+        if current is None or _SEVERITY_RANK.get(
+            obs["severity"], 0
+        ) > _SEVERITY_RANK.get(current["severity"], 0):
+            issues[obs["fingerprint"]] = obs
+
+    for obs in issues.values():
+        conn.execute(
+            "INSERT INTO checklist_item (target_id, fingerprint, kind, scope, "
+            "resource, title, severity, first_seen_scan_id, last_seen_scan_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(target_id, fingerprint) DO UPDATE SET "
+            "title = excluded.title, severity = excluded.severity, "
+            "last_seen_scan_id = excluded.last_seen_scan_id",
+            (
+                target_id,
+                obs["fingerprint"],
+                obs["kind"],
+                _observation_scope(obs),
+                obs["resource"],
+                obs["title"],
+                obs["severity"],
+                scan_id,
+                scan_id,
+            ),
+        )
+
+
 def record_scan(
     user_id: int,
     base_url: str,
@@ -509,93 +818,72 @@ def record_scan(
     skipped_count: int = 0,
     started_at: str | None = None,
 ) -> int:
-    """Store one scan and its observations, and update the target's checklist.
+    """Store a whole scan at once: start_scan, record_event and finish_scan
+    in one call, for callers that already have every page.
 
-    *started_at* is when the crawl began; it defaults to now, i.e. the same as
-    finished_at, for callers that don't track it. *skipped_count* is how many
-    pages were found but produced no results (failed, not HTML, ...).
-    *certificate* is the scan's TLS certificate report (ssl_utils), if any.
+    *skipped_count* is how many pages were found but produced no results
+    (failed, not HTML, ...). *certificate* is the scan's TLS certificate
+    report (ssl_utils), if any.
     """
-    observations = [
-        obs for page in pages for obs in _observations_from_page(base_url, page)
-    ] + _observations_from_certificate(base_url, certificate)
-    examined = [page["path"] for page in pages]
-    if certificate_was_examined(certificate):
-        examined.append(_SITE_PATH)
-
-    finished_at = _now()
+    scan_id, _ = start_scan(
+        user_id, base_url, options, path=path, started_at=started_at
+    )
+    for page in pages:
+        record_event(scan_id, base_url, {"page": page, "type": "page"}, path=path)
     with _connect(path) as conn:
-        target_id = _get_or_create_target(conn, user_id, base_url)
-        cur = conn.execute(
-            "INSERT INTO scan (target_id, started_at, finished_at, options, status, "
-            "page_count, skipped_count) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                target_id,
-                started_at or finished_at,
-                finished_at,
-                json.dumps(options),
-                status,
-                len(pages),
-                skipped_count,
-            ),
+        _store_certificate(conn, scan_id, base_url, certificate)
+        conn.execute(
+            "UPDATE scan SET skipped_count = ? WHERE id = ?", (skipped_count, scan_id)
         )
-        scan_id = cur.lastrowid
-
-        # One checklist upsert per issue, not per sighting: an issue seen on
-        # many pages keeps the worst severity any of them reported.
-        issues: dict[str, dict] = {}
-        for obs in observations:
-            conn.execute(
-                "INSERT INTO observation (scan_id, fingerprint, source, page_path, "
-                "resource, kind, title, line, snippet, severity, description, "
-                "recommendation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    scan_id,
-                    obs["fingerprint"],
-                    obs["source"],
-                    obs["page_path"],
-                    obs["resource"],
-                    obs["kind"],
-                    obs["title"],
-                    obs["line"],
-                    obs["snippet"],
-                    obs["severity"],
-                    obs["description"],
-                    obs["recommendation"],
-                ),
-            )
-            current = issues.get(obs["fingerprint"])
-            if current is None or _SEVERITY_RANK.get(
-                obs["severity"], 0
-            ) > _SEVERITY_RANK.get(current["severity"], 0):
-                issues[obs["fingerprint"]] = obs
-
-        conn.executemany(
-            "INSERT OR IGNORE INTO scan_page (scan_id, path) VALUES (?, ?)",
-            [(scan_id, path) for path in examined],
-        )
-
-        for obs in issues.values():
-            conn.execute(
-                "INSERT INTO checklist_item (target_id, fingerprint, kind, scope, "
-                "resource, title, severity, first_seen_scan_id, last_seen_scan_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(target_id, fingerprint) DO UPDATE SET "
-                "title = excluded.title, severity = excluded.severity, "
-                "last_seen_scan_id = excluded.last_seen_scan_id",
-                (
-                    target_id,
-                    obs["fingerprint"],
-                    obs["kind"],
-                    obs["scope"],
-                    obs["resource"],
-                    obs["title"],
-                    obs["severity"],
-                    scan_id,
-                    scan_id,
-                ),
-            )
+    finish_scan(scan_id, status, path=path)
     return scan_id
+
+
+def get_scan_results(
+    scan_id: int, after: int = 0, path: str | None = None
+) -> dict | None:
+    """A scan and the results it stored, in the order they arrived.
+
+    Only events after sequence number *after* are included, so a client
+    following a running scan fetches each page once; "last_seq" is what to
+    pass next time. None if there's no such scan.
+    """
+    expire_stale_scans(path)
+    with _connect(path) as conn:
+        scan = conn.execute(
+            "SELECT s.id, s.target_id, t.base_url, s.started_at, s.finished_at, "
+            "s.options, s.status, s.page_count, s.skipped_count, s.results_stored "
+            "FROM scan s JOIN target t ON t.id = s.target_id WHERE s.id = ?",
+            (scan_id,),
+        ).fetchone()
+        if scan is None:
+            return None
+        events = conn.execute(
+            "SELECT seq, payload FROM scan_event WHERE scan_id = ? AND seq > ? "
+            "ORDER BY seq",
+            (scan_id, after),
+        ).fetchall()
+
+    pages, skipped, done = [], [], None
+    for row in events:
+        event = json.loads(zlib.decompress(row["payload"]))
+        if event["type"] == "page":
+            pages.append(event["page"])
+        elif event["type"] == "skipped":
+            skipped.append(event)
+        elif event["type"] == "done":
+            done = event
+    return {
+        "done": done,
+        "last_seq": events[-1]["seq"] if events else after,
+        "pages": pages,
+        "scan": {
+            **dict(scan),
+            "options": json.loads(scan["options"]),
+            "results_stored": bool(scan["results_stored"]),
+        },
+        "skipped": skipped,
+    }
 
 
 def list_targets(user_id: int, path: str | None = None) -> list[dict]:
@@ -610,6 +898,7 @@ def list_targets(user_id: int, path: str | None = None) -> list[dict]:
 
 
 def list_scans(target_id: int, path: str | None = None) -> list[dict]:
+    expire_stale_scans(path)
     with _connect(path) as conn:
         rows = conn.execute(
             "SELECT id, started_at, finished_at, options, status, page_count, "
@@ -646,6 +935,7 @@ def list_checklist(
         " ORDER BY CASE scope WHEN 'site' THEN 0 WHEN 'script' THEN 1 ELSE 2 END,"
         " resource, kind, title"
     )
+    expire_stale_scans(path)
     with _connect(path) as conn:
         rows = conn.execute(query, params).fetchall()
         sightings = conn.execute(
@@ -681,13 +971,16 @@ def list_checklist(
 def _latest_scan_pages(
     conn: sqlite3.Connection, target_id: int
 ) -> tuple[int | None, set[str]]:
-    """The target's most recent scan id, and the pages it analysed.
+    """The target's most recent finished scan id, and the pages it analysed.
 
-    Scans recorded before scan_page existed only have the pages that
-    produced findings; those are used as a stand-in.
+    A running scan doesn't count: its pages so far would make everything it
+    hasn't reached yet look fixed. Scans recorded before scan_page existed
+    only have the pages that produced findings; those are used as a
+    stand-in.
     """
     row = conn.execute(
-        "SELECT MAX(id) AS id FROM scan WHERE target_id = ?", (target_id,)
+        "SELECT MAX(id) AS id FROM scan WHERE target_id = ? AND status != 'running'",
+        (target_id,),
     ).fetchone()
     if row["id"] is None:
         return None, set()

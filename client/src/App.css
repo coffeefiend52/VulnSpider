@@ -318,3 +318,8 @@
     max-height: 400px;
   }
 }
+
+/* A finding already marked as a false positive on the checklist. */
+.is-dismissed {
+  opacity: 0.55;
+}

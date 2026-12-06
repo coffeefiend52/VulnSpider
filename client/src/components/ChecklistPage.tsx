@@ -94,7 +94,20 @@ function errorMessage(e: unknown) {
 
 type Editable = Pick<ChecklistItem, 'notes' | 'status'>;
 
-export function ChecklistPage() {
+const SCAN_STATUS_COLORS: Record<Scan['status'], string> = {
+  complete: 'teal',
+  failed: 'red',
+  interrupted: 'orange',
+  running: 'blue',
+  stopped: 'orange',
+};
+
+interface ChecklistPageProps {
+  /** Shows a saved scan's results. */
+  onOpenScan?: (scanId: number) => void;
+}
+
+export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
   const [targets, setTargets] = useState<null | Target[]>(null);
   const [targetId, setTargetId] = useState<null | number>(null);
   const [scans, setScans] = useState<Scan[]>([]);
@@ -259,17 +272,7 @@ export function ChecklistPage() {
             <Stack gap={4}>
               {scans.map((scan) => (
                 <Group gap="sm" key={scan.id}>
-                  <Badge
-                    color={
-                      scan.status === 'complete'
-                        ? 'teal'
-                        : scan.status === 'failed'
-                          ? 'red'
-                          : 'blue'
-                    }
-                    size="sm"
-                    variant="light"
-                  >
+                  <Badge color={SCAN_STATUS_COLORS[scan.status]} size="sm" variant="light">
                     {scan.status}
                   </Badge>
                   <Text size="sm">{new Date(scan.started_at).toLocaleString()}</Text>
@@ -283,6 +286,16 @@ export function ChecklistPage() {
                     max {scan.options.max_pages as number} pages, depth{' '}
                     {(scan.options.max_depth as null | number) ?? 'unlimited'}
                   </Text>
+                  {onOpenScan && (
+                    <Button
+                      aria-label={`Open scan from ${new Date(scan.started_at).toLocaleString()}`}
+                      onClick={() => onOpenScan(scan.id)}
+                      size="compact-xs"
+                      variant="subtle"
+                    >
+                      {scan.status === 'running' ? 'Follow' : 'Open'}
+                    </Button>
+                  )}
                 </Group>
               ))}
             </Stack>

@@ -1,8 +1,37 @@
 import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
 
-import type { CookieFinding } from '../types';
+import type { CookieFinding, CookieIssue } from '../types';
 
+import { dismissedClass, useVerdict } from '../utils/verdicts';
 import { SeverityBadge } from './SeverityBadge';
+import { VerdictBadge } from './Verdict';
+
+function CookieIssueCard({ issue }: { issue: CookieIssue }) {
+  const verdict = useVerdict(issue.fingerprint);
+  return (
+    <Paper
+      className={`vuln-paper vuln-${issue.severity} ${dismissedClass(verdict)}`.trim()}
+      p="sm"
+      radius="sm"
+    >
+      <Group gap="xs" justify="space-between" mb={4}>
+        <Group gap="xs">
+          <Text fw={600} size="sm">
+            {issue.attribute}
+          </Text>
+          <VerdictBadge fingerprint={issue.fingerprint} />
+        </Group>
+        <SeverityBadge severity={issue.severity} />
+      </Group>
+      <Text size="sm">
+        <strong>Issue:</strong> {issue.description}
+      </Text>
+      <Text size="sm">
+        <strong>Recommendation:</strong> {issue.recommendation}
+      </Text>
+    </Paper>
+  );
+}
 
 interface CookiesPanelProps {
   findings: CookieFinding[];
@@ -41,20 +70,7 @@ export function CookiesPanel({ findings }: CookiesPanelProps) {
           {cookie.issues.length > 0 && (
             <Stack gap="xs">
               {cookie.issues.map((issue, i) => (
-                <Paper className={`vuln-paper vuln-${issue.severity}`} key={i} p="sm" radius="sm">
-                  <Group gap="xs" justify="space-between" mb={4}>
-                    <Text fw={600} size="sm">
-                      {issue.attribute}
-                    </Text>
-                    <SeverityBadge severity={issue.severity} />
-                  </Group>
-                  <Text size="sm">
-                    <strong>Issue:</strong> {issue.description}
-                  </Text>
-                  <Text size="sm">
-                    <strong>Recommendation:</strong> {issue.recommendation}
-                  </Text>
-                </Paper>
+                <CookieIssueCard issue={issue} key={i} />
               ))}
             </Stack>
           )}

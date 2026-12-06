@@ -22,22 +22,12 @@ export interface ModelsResponse {
   default: string;
   models: string[];
 }
-export interface ScansResponse {
-  scans: Scan[];
-}
-export interface Scan {
-  finished_at: string | null;
-  id: number;
-  options: {
-    [k: string]: unknown;
-  };
-  page_count: number | null;
-  skipped_count: number | null;
-  started_at: string;
-  status: 'running' | 'complete' | 'failed';
-}
-export interface SessionResponse {
-  username: string;
+export interface ScanResults {
+  done: SseDoneEvent | null;
+  last_seq: number;
+  pages: Site[];
+  scan: ScanSummary;
+  skipped: SseSkippedEvent[];
 }
 export interface SseDoneEvent {
   certificate: {
@@ -60,14 +50,6 @@ export interface RobotsTxtRule {
   disallowed: string[];
   user_agent: string;
 }
-export interface SseErrorEvent {
-  message: string;
-  type: 'error';
-}
-export interface SsePageEvent {
-  page: Site;
-  type: 'page';
-}
 export interface Site {
   code_analysis: CodeFinding[];
   code_analysis_errors: CodeAnalysisError[];
@@ -82,6 +64,7 @@ export interface Site {
 }
 export interface CodeFinding {
   content: string;
+  fingerprint?: string;
   lines: number | number[];
   source: string;
   type:
@@ -112,11 +95,13 @@ export interface CookieFinding {
 export interface CookieIssue {
   attribute: string;
   description: string;
+  fingerprint?: string;
   recommendation: string;
   severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
 }
 export interface HeaderFinding {
   description: string;
+  fingerprint?: string;
   header: string;
   present: boolean;
   recommendation: string;
@@ -129,6 +114,7 @@ export interface Link {
 }
 export interface PrefilterCandidate {
   description: string;
+  fingerprint?: string;
   kind: string;
   line: number;
   recommendation: string;
@@ -142,12 +128,56 @@ export interface TruncatedSource {
   source: string;
   total_chars: number;
 }
+export interface ScanSummary {
+  base_url: string;
+  finished_at: string | null;
+  id: number;
+  options: {
+    [k: string]: unknown;
+  };
+  page_count: number | null;
+  results_stored: boolean;
+  skipped_count: number | null;
+  started_at: string;
+  status: 'running' | 'complete' | 'failed' | 'stopped' | 'interrupted';
+  target_id: number;
+}
 export interface SseSkippedEvent {
   message: string;
   path: string;
   reason: 'error' | 'fetch_failed' | 'not_html' | 'off_site' | 'robots';
   type: 'skipped';
   url: string;
+}
+export interface ScansResponse {
+  scans: Scan[];
+}
+export interface Scan {
+  finished_at: string | null;
+  id: number;
+  options: {
+    [k: string]: unknown;
+  };
+  page_count: number | null;
+  skipped_count: number | null;
+  started_at: string;
+  status: 'running' | 'complete' | 'failed' | 'stopped' | 'interrupted';
+}
+export interface SessionResponse {
+  username: string;
+}
+export interface SseErrorEvent {
+  message: string;
+  type: 'error';
+}
+export interface SsePageEvent {
+  page: Site;
+  type: 'page';
+}
+export interface SseStartedEvent {
+  scan_id: number;
+  target_id: number;
+  type: 'started';
 }
 export interface TargetsResponse {
   targets: Target[];

@@ -9,6 +9,7 @@ import {
   Stack,
   Text,
   Title,
+  Tooltip,
 } from '@mantine/core';
 import {
   IconCheckbox,
@@ -19,10 +20,10 @@ import {
   IconSearch,
   IconShieldCheck,
 } from '@tabler/icons-react';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import './App.css';
-import type { ScanData, ViewMode } from './types';
+import type { Scan, ScanData, ViewMode } from './types';
 
 import { checkSession, logout, UNAUTHORIZED_EVENT } from './api';
 import { AuthPage } from './components/AuthPage';
@@ -36,10 +37,36 @@ import { RobotsTxtPanel } from './components/RobotsTxtPanel';
 import { ScanForm } from './components/ScanForm';
 import { SkippedPagesPanel } from './components/SkippedPagesPanel';
 import { useScan } from './hooks/useScan';
+import { scanIdFromPath } from './utils/scanResults';
+import { VerdictContext } from './utils/verdicts';
 
 type AuthState = 'checking' | 'signed-in' | 'signed-out';
 
 type Page = 'checklist' | 'scan';
+
+// How a scan that didn't finish normally is labelled once it's over.
+const SCAN_OUTCOMES: Record<
+  Scan['status'],
+  { color: string; description: string; label: string } | null
+> = {
+  complete: null,
+  failed: {
+    color: 'red',
+    description: 'The scan ended with an error, so these results are partial.',
+    label: 'Failed',
+  },
+  interrupted: {
+    color: 'orange',
+    description: 'The server stopped during this scan, so these results are partial.',
+    label: 'Interrupted',
+  },
+  running: null,
+  stopped: {
+    color: 'orange',
+    description: 'This scan was stopped before it finished, so these results are partial.',
+    label: 'Stopped',
+  },
+};
 
 function hasSkipped(scanData: ScanData) {
   return scanData.skipped.length > 0 || (scanData.pagesNotVisited ?? 0) > 0;
@@ -47,19 +74,66 @@ function hasSkipped(scanData: ScanData) {
 
 function App() {
   const {
+    following,
     lastOptions,
     loading,
+    openScan,
+    refreshVerdicts,
     reset,
     scanData,
+    scanInfo,
     scanProgress,
     selectedPath,
     setSelectedPath,
     startScan,
+    verdicts,
   } = useScan();
   const [viewMode, setViewMode] = useState<ViewMode>('findings');
   const [page, setPage] = useState<Page>('scan');
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [username, setUsername] = useState<null | string>(null);
+  // The address bar follows the scan shown (/scans/<id>) once the address
+  // the app was opened at has been acted on.
+  const urlReady = useRef(false);
+  const scanId = scanInfo?.id ?? null;
+
+  useEffect(() => {
+    if (authState !== 'signed-in') return;
+    const id = scanIdFromPath(window.location.pathname);
+    if (id !== null) void openScan(id);
+    urlReady.current = true;
+  }, [authState, openScan]);
+
+  useEffect(() => {
+    if (!urlReady.current) return;
+    const path = scanId === null ? '/' : `/scans/${scanId}`;
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
+  }, [scanId]);
+
+  useEffect(() => {
+    // Back/forward between scans, or back to the form (which, like New
+    // Scan, stops a scan running here).
+    const onPopState = () => {
+      const id = scanIdFromPath(window.location.pathname);
+      setPage('scan');
+      if (id === null) reset();
+      else if (id !== scanId) void openScan(id);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [openScan, reset, scanId]);
+
+  const showScanPage = () => {
+    // Statuses may have changed on the checklist page.
+    if (page !== 'scan') refreshVerdicts();
+    setPage('scan');
+  };
+
+  const handleOpenScan = (id: number) => {
+    setPage('scan');
+    setViewMode('findings');
+    void openScan(id);
+  };
 
   // Drops everything that belongs to the signed-in user, so whoever signs in
   // next starts fresh (and a running scan stops).
@@ -110,7 +184,7 @@ function App() {
             </Text>
             <Button
               leftSection={<IconSearch size={16} />}
-              onClick={() => setPage('scan')}
+              onClick={showScanPage}
               size="sm"
               variant={page === 'scan' ? 'filled' : 'light'}
             >
@@ -158,14 +232,18 @@ function App() {
     </div>
   );
 
+  // A scan followed from elsewhere can't be stopped from here; New Scan
+  // just stops following it.
+  const stoppable = loading && !following;
+
   const resetButton = (fullWidth: boolean) => (
     <Button
       fullWidth={fullWidth}
-      leftSection={loading ? <IconPlayerStop size={16} /> : <IconSearch size={16} />}
+      leftSection={stoppable ? <IconPlayerStop size={16} /> : <IconSearch size={16} />}
       onClick={reset}
       variant="light"
     >
-      {loading ? 'Stop scan' : 'New Scan'}
+      {stoppable ? 'Stop scan' : 'New Scan'}
     </Button>
   );
 
@@ -180,7 +258,18 @@ function App() {
   if (page === 'checklist') {
     return shell(
       <main className="app-main">
-        <ChecklistPage />
+        <ChecklistPage onOpenScan={handleOpenScan} />
+      </main>,
+    );
+  }
+
+  if (!scanData && scanInfo) {
+    return shell(
+      <main className="app-main app-main--centered">
+        <Group gap="xs">
+          <Loader size="sm" />
+          <Text c="dimmed">Loading scan…</Text>
+        </Group>
       </main>,
     );
   }
@@ -194,13 +283,16 @@ function App() {
   }
 
   const selectedSite = scanData.sites.find((site) => site.path === selectedPath);
+  const outcome = scanInfo?.status ? SCAN_OUTCOMES[scanInfo.status] : null;
 
   if (!loading && scanData.sites.length === 0) {
     return shell(
       <main className="app-main app-main--centered">
         <Stack align="center" gap="md" w={480}>
           <Text c="dimmed" ta="center">
-            No pages could be scanned.
+            {scanInfo && !scanInfo.resultsStored
+              ? "This scan was saved before scan results were kept, so there's nothing to show. Its findings are on the checklist."
+              : 'No pages could be scanned.'}
           </Text>
           <div style={{ width: '100%' }}>
             <SkippedPagesPanel
@@ -215,130 +307,145 @@ function App() {
   }
 
   return shell(
-    <div className="app-body">
-      <nav className="app-navbar">
-        <div className="navbar-title">
-          <Group gap="xs" justify="space-between">
-            <Text fw={600} size="sm">
-              Scanned Pages
-            </Text>
-            {loading && (
-              <Badge color="blue" size="xs" variant="light">
-                {scanProgress} scanned…
-              </Badge>
-            )}
-          </Group>
-        </div>
-
-        <ScrollArea className="navbar-scroll">
-          <Stack gap="xs" p="sm">
-            {scanData.sites.length === 0 && (
-              <Group gap="xs" justify="center" py="md">
-                <Loader size="xs" />
-                <Text c="dimmed" size="sm">
-                  Waiting for the first page…
-                </Text>
-              </Group>
-            )}
-            {scanData.sites.map((site) => (
-              <PathCard
-                isSelected={selectedPath === site.path}
-                key={site.path}
-                onClick={() => setSelectedPath(site.path)}
-                site={site}
-              />
-            ))}
-          </Stack>
-        </ScrollArea>
-
-        <div className="navbar-footer">
-          {hasSkipped(scanData) && (
-            <>
-              <Divider />
-              <div className="navbar-footer-section">
-                <SkippedPagesPanel
-                  pagesNotVisited={scanData.pagesNotVisited}
-                  skipped={scanData.skipped}
-                />
-              </div>
-            </>
-          )}
-          {scanData.certificate && (
-            <>
-              <Divider />
-              <div className="navbar-footer-section">
-                <CertificatePanel certificate={scanData.certificate} />
-              </div>
-            </>
-          )}
-          {scanData.robots_txt && (
-            <>
-              <Divider />
-              <div className="navbar-footer-section">
-                <RobotsTxtPanel robotsTxt={scanData.robots_txt} />
-              </div>
-            </>
-          )}
-          <Divider />
-          <div className="navbar-footer-section">
-            <Text fw={600} mb="xs" size="sm">
-              Overall Statistics
-            </Text>
-            <OverallStats scanData={scanData} />
-          </div>
-          <Divider />
-          <div className="navbar-footer-section">{resetButton(true)}</div>
-        </div>
-      </nav>
-
-      {selectedSite ? (
-        <main className="app-main">
-          <Group className="content-header" justify="space-between" mb="md">
-            <Title order={4}>{selectedPath}</Title>
-            <Group gap="xs">
-              <Button
-                leftSection={<IconFileText size={16} />}
-                onClick={() => setViewMode('findings')}
-                size="sm"
-                variant={viewMode === 'findings' ? 'filled' : 'light'}
-              >
-                Findings
-              </Button>
-              <Button
-                leftSection={<IconCode size={16} />}
-                onClick={() => setViewMode('code')}
-                size="sm"
-                variant={viewMode === 'code' ? 'filled' : 'light'}
-              >
-                Code View
-              </Button>
+    <VerdictContext value={verdicts}>
+      <div className="app-body">
+        <nav className="app-navbar">
+          <div className="navbar-title">
+            <Group gap="xs" justify="space-between">
+              <Text fw={600} size="sm">
+                Scanned Pages
+              </Text>
+              {loading ? (
+                <Badge color="blue" size="xs" variant="light">
+                  {scanProgress} scanned…
+                </Badge>
+              ) : (
+                outcome && (
+                  <Tooltip label={outcome.description} multiline w={260}>
+                    <Badge color={outcome.color} size="xs" variant="light">
+                      {outcome.label}
+                    </Badge>
+                  </Tooltip>
+                )
+              )}
             </Group>
-          </Group>
+            {following && (
+              <Text c="dimmed" mt={4} size="xs">
+                Running elsewhere; new pages appear as they&apos;re saved.
+              </Text>
+            )}
+          </div>
 
-          {/* Keyed by page, so open findings and the selected line don't carry over. */}
-          {viewMode === 'findings' ? (
-            <FindingsView key={selectedSite.path} site={selectedSite} />
-          ) : (
-            <CodeView key={selectedSite.path} site={selectedSite} />
-          )}
-        </main>
-      ) : (
-        // Scanning, no page finished yet: each is fetched and analysed by the
-        // model before it's sent, which can take a while for the first one.
-        <main className="app-main app-main--centered">
-          <Stack align="center" gap="xs" maw={420}>
-            <Loader />
-            <Text fw={600} ta="center">
-              Scanning {lastOptions?.url}
-            </Text>
-            <Text c="dimmed" size="sm" ta="center">
-              Each page is analysed by the model before it appears, so the first one can take a
-              minute. Pages show up on the left as they finish.
-            </Text>
-          </Stack>
-        </main>
-      )}
-    </div>,
+          <ScrollArea className="navbar-scroll">
+            <Stack gap="xs" p="sm">
+              {scanData.sites.length === 0 && (
+                <Group gap="xs" justify="center" py="md">
+                  <Loader size="xs" />
+                  <Text c="dimmed" size="sm">
+                    Waiting for the first page…
+                  </Text>
+                </Group>
+              )}
+              {scanData.sites.map((site) => (
+                <PathCard
+                  isSelected={selectedPath === site.path}
+                  key={site.path}
+                  onClick={() => setSelectedPath(site.path)}
+                  site={site}
+                />
+              ))}
+            </Stack>
+          </ScrollArea>
+
+          <div className="navbar-footer">
+            {hasSkipped(scanData) && (
+              <>
+                <Divider />
+                <div className="navbar-footer-section">
+                  <SkippedPagesPanel
+                    pagesNotVisited={scanData.pagesNotVisited}
+                    skipped={scanData.skipped}
+                  />
+                </div>
+              </>
+            )}
+            {scanData.certificate && (
+              <>
+                <Divider />
+                <div className="navbar-footer-section">
+                  <CertificatePanel certificate={scanData.certificate} />
+                </div>
+              </>
+            )}
+            {scanData.robots_txt && (
+              <>
+                <Divider />
+                <div className="navbar-footer-section">
+                  <RobotsTxtPanel robotsTxt={scanData.robots_txt} />
+                </div>
+              </>
+            )}
+            <Divider />
+            <div className="navbar-footer-section">
+              <Text fw={600} mb="xs" size="sm">
+                Overall Statistics
+              </Text>
+              <OverallStats scanData={scanData} />
+            </div>
+            <Divider />
+            <div className="navbar-footer-section">{resetButton(true)}</div>
+          </div>
+        </nav>
+
+        {selectedSite ? (
+          <main className="app-main">
+            <Group className="content-header" justify="space-between" mb="md">
+              <Title order={4}>{selectedPath}</Title>
+              <Group gap="xs">
+                <Button
+                  leftSection={<IconFileText size={16} />}
+                  onClick={() => setViewMode('findings')}
+                  size="sm"
+                  variant={viewMode === 'findings' ? 'filled' : 'light'}
+                >
+                  Findings
+                </Button>
+                <Button
+                  leftSection={<IconCode size={16} />}
+                  onClick={() => setViewMode('code')}
+                  size="sm"
+                  variant={viewMode === 'code' ? 'filled' : 'light'}
+                >
+                  Code View
+                </Button>
+              </Group>
+            </Group>
+
+            {/* Keyed by page, so open findings and the selected line don't carry over. */}
+            {viewMode === 'findings' ? (
+              <FindingsView key={selectedSite.path} site={selectedSite} />
+            ) : (
+              <CodeView key={selectedSite.path} site={selectedSite} />
+            )}
+          </main>
+        ) : (
+          // Scanning, no page finished yet: each is fetched and analysed by the
+          // model before it's sent, which can take a while for the first one.
+          <main className="app-main app-main--centered">
+            <Stack align="center" gap="xs" maw={420}>
+              <Loader />
+              <Text fw={600} ta="center">
+                Scanning {lastOptions?.url}
+              </Text>
+              <Text c="dimmed" size="sm" ta="center">
+                Each page is analysed by the model before it appears, so the first one can take a
+                minute. Pages show up on the left as they finish.
+              </Text>
+            </Stack>
+          </main>
+        )}
+      </div>
+    </VerdictContext>,
   );
 }
 

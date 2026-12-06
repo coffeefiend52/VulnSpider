@@ -2,7 +2,7 @@ import { notifications } from '@mantine/notifications';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { useScan } from './useScan';
+import { FOLLOW_INTERVAL_MS, useScan } from './useScan';
 
 // Builds a fake fetch Response whose body streams the given raw SSE text
 // back in one chunk, mirroring what the server sends from /crawl.
@@ -212,6 +212,104 @@ describe('useScan', () => {
     // The pages that did arrive are kept.
     expect(result.current.scanData?.sites).toHaveLength(1);
     show.mockRestore();
+  });
+
+  it('records the saved scan the stream says it started', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/crawl')
+          ? sseResponse(
+              `data: ${JSON.stringify({ scan_id: 7, target_id: 3, type: 'started' })}\n\n` + DONE,
+            )
+          : ({ json: async () => ({ items: [] }), ok: true } as unknown as Response),
+      ),
+    );
+
+    const { result } = renderHook(() => useScan());
+    await act(async () => {
+      await result.current.startScan(OPTIONS);
+    });
+
+    expect(result.current.scanInfo).toEqual({
+      id: 7,
+      resultsStored: true,
+      status: 'complete',
+      targetId: 3,
+    });
+  });
+
+  it('follows a reopened scan that is still running until it finishes', async () => {
+    vi.useFakeTimers();
+    const scan = {
+      base_url: 'https://example.com',
+      finished_at: null,
+      id: 5,
+      options: { url: 'https://example.com/start' },
+      page_count: 1,
+      results_stored: true,
+      skipped_count: 0,
+      started_at: '2026-12-05T10:00:00+00:00',
+      status: 'running',
+      target_id: 3,
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      const body = url.endsWith('/scans/5')
+        ? { done: null, last_seq: 1, pages: [samplePage], scan, skipped: [] }
+        : url.endsWith('/scans/5?after=1')
+          ? {
+              done: { certificate: null, pages_not_visited: 0, robots_txt: null, type: 'done' },
+              last_seq: 3,
+              pages: [{ ...samplePage, path: '/two' }],
+              scan: { ...scan, status: 'complete' },
+              skipped: [],
+            }
+          : { items: [] };
+      return { json: async () => body, ok: true } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { result } = renderHook(() => useScan());
+    let opening: Promise<void> = Promise.resolve();
+    await act(async () => {
+      opening = result.current.openScan(5);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(result.current.scanData?.sites.map((s) => s.path)).toEqual(['/']);
+    expect(result.current.lastOptions?.url).toBe('https://example.com/start');
+    expect(result.current.loading).toBe(true);
+    expect(result.current.following).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FOLLOW_INTERVAL_MS);
+      await opening;
+    });
+    vi.useRealTimers();
+
+    expect(result.current.scanData?.sites.map((s) => s.path)).toEqual(['/', '/two']);
+    expect(result.current.scanInfo?.status).toBe('complete');
+    expect(result.current.loading).toBe(false);
+    expect(result.current.following).toBe(false);
+  });
+
+  it('shows nothing when a scan cannot be opened', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        json: async () => ({ error: 'scan not found' }),
+        ok: false,
+        status: 404,
+      } as unknown as Response),
+    );
+
+    const { result } = renderHook(() => useScan());
+    await act(async () => {
+      await result.current.openScan(99);
+    });
+
+    expect(result.current.scanData).toBeNull();
+    expect(result.current.scanInfo).toBeNull();
   });
 
   it('stops a running scan on reset, so later events are dropped', async () => {

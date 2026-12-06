@@ -13,7 +13,11 @@ function response(status: number, body: unknown = {}) {
  * Stub fetch with a tiny account server: one existing user, alice / password123.
  * *crawl* answers POST /crawl.
  */
-function stubServer(initialUser: null | string, crawl?: () => Promise<Response>) {
+function stubServer(
+  initialUser: null | string,
+  crawl?: () => Promise<Response>,
+  routes: Record<string, unknown> = {},
+) {
   let user = initialUser;
   const accounts = new Map([['alice', 'password123']]);
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -42,6 +46,8 @@ function stubServer(initialUser: null | string, crawl?: () => Promise<Response>)
     }
     if (url.endsWith('/models')) return response(200, { default: 'm', models: ['m'] });
     if (url.endsWith('/crawl') && crawl) return crawl();
+    const path = new URL(url).pathname;
+    if (path in routes) return response(200, routes[path]);
     throw new Error(`unexpected ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -68,6 +74,8 @@ async function openRegisterForm() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // The app keeps the address bar in step with the scan shown.
+  window.history.replaceState(null, '', '/');
 });
 
 describe('App authentication', () => {
@@ -255,6 +263,18 @@ describe('App scanning', () => {
     expect(screen.queryByRole('progressbar', { name: 'Scan in progress' })).toBeNull();
   });
 
+  it("puts the scan's address in the URL once it starts", async () => {
+    const stream = controllableStream();
+    stubServer('alice', async () => stream.response);
+    renderApp();
+
+    await submitScan('https://example.com');
+    act(() => stream.push({ scan_id: 7, target_id: 3, type: 'started' }));
+
+    await vi.waitFor(() => expect(window.location.pathname).toBe('/scans/7'));
+    act(() => stream.end());
+  });
+
   it('returns to a filled-in form when the scan is rejected', async () => {
     stubServer('alice', async () => response(400, { error: 'Invalid URL' }));
     renderApp();
@@ -263,5 +283,85 @@ describe('App scanning', () => {
 
     const input = await screen.findByPlaceholderText('https://example.com');
     expect((input as HTMLInputElement).value).toBe('https://bad.example');
+  });
+});
+
+describe('App saved scans', () => {
+  const candidate = {
+    description: 'sink',
+    fingerprint: 'fp-1',
+    kind: 'dom-sink',
+    line: 3,
+    recommendation: 'fix it',
+    rule_id: 'dom-innerhtml',
+    severity: 'high',
+    snippet: 'el.innerHTML = x;',
+    source: 'page',
+  };
+  const savedScan = {
+    done: null,
+    last_seq: 1,
+    pages: [{ ...PAGE, prefilter_candidates: [candidate] }],
+    scan: {
+      base_url: 'https://example.com',
+      finished_at: '2026-12-05T10:05:00+00:00',
+      id: 7,
+      options: { max_depth: null, max_pages: 5, model: 'm', respect_robots: false },
+      page_count: 1,
+      results_stored: true,
+      skipped_count: 0,
+      started_at: '2026-12-05T10:00:00+00:00',
+      status: 'interrupted',
+      target_id: 3,
+    },
+    skipped: [],
+  };
+  const checklist = {
+    items: [
+      {
+        fingerprint: 'fp-1',
+        first_seen_scan_id: 7,
+        in_latest_scan: 'found',
+        kind: 'dom-sink',
+        last_seen_scan_id: 7,
+        notes: 'fixed markup only',
+        pages: ['/first'],
+        resource: 'page',
+        scope: 'page',
+        severity: 'high',
+        status: 'false_positive',
+        title: 'dom-innerhtml',
+      },
+    ],
+  };
+
+  it('opens the scan in the URL, with what the checklist says about its findings', async () => {
+    window.history.replaceState(null, '', '/scans/7');
+    stubServer('alice', undefined, {
+      '/scans/7': savedScan,
+      '/targets/3/checklist': checklist,
+    });
+    renderApp();
+
+    expect(await screen.findByRole('heading', { name: '/first' })).toBeTruthy();
+    expect(screen.getByText('Interrupted')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New Scan' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Rule hits/ }));
+    expect(await screen.findByText('Marked false positive')).toBeTruthy();
+  });
+
+  it('goes back to the form, and to /, on New Scan', async () => {
+    window.history.replaceState(null, '', '/scans/7');
+    stubServer('alice', undefined, {
+      '/scans/7': savedScan,
+      '/targets/3/checklist': checklist,
+    });
+    renderApp();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New Scan' }));
+
+    expect(await screen.findByPlaceholderText('https://example.com')).toBeTruthy();
+    expect(window.location.pathname).toBe('/');
   });
 });
