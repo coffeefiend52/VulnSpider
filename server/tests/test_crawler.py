@@ -23,7 +23,7 @@ def _no_llm(monkeypatch):
     monkeypatch.setattr(
         crawler_module,
         "scan_code_for_vulnerabilities",
-        lambda code, content_type="html", model=None: {"results": []},
+        lambda code, **kwargs: {"results": []},
     )
 
 
@@ -35,7 +35,7 @@ class TestProcessPageErrorSurfacing:
         monkeypatch.setattr(
             crawler_module,
             "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {
+            lambda code, **kwargs: {
                 "error": "boom",
                 "results": [],
             },
@@ -68,7 +68,7 @@ class TestFetchLinkedScriptsErrorSurfacing:
         monkeypatch.setattr(
             crawler_module,
             "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {
+            lambda code, **kwargs: {
                 "error": "timed out",
                 "results": [],
             },
@@ -178,7 +178,7 @@ class TestProcessPageScope:
         monkeypatch.setattr(
             crawler_module,
             "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {
+            lambda code, **kwargs: {
                 "results": [
                     {
                         "content": code[:7],
@@ -198,7 +198,7 @@ class TestProcessPageScope:
         ]
 
 
-class TestScriptScanCache:
+class TestScanCache:
     def test_a_script_shared_by_pages_is_fetched_and_scanned_once(self, monkeypatch):
         calls = []
 
@@ -210,7 +210,7 @@ class TestScriptScanCache:
         monkeypatch.setattr(
             crawler_module,
             "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {
+            lambda code, **kwargs: {
                 "results": [
                     {
                         "content": "eval(x)",
@@ -221,14 +221,14 @@ class TestScriptScanCache:
                 ]
             },
         )
-        cache = crawler_module.ScriptScanCache()
+        cache = crawler_module.ScanCache()
         soup = BeautifulSoup('<script src="/app.js"></script>', "html.parser")
 
         first = crawler_module.fetch_linked_scripts(
-            soup, "https://example.com/a", script_cache=cache
+            soup, "https://example.com/a", scan_cache=cache
         )
         second = crawler_module.fetch_linked_scripts(
-            soup, "https://example.com/b", script_cache=cache
+            soup, "https://example.com/b", scan_cache=cache
         )
 
         assert calls == ["https://example.com/app.js"]
@@ -236,8 +236,27 @@ class TestScriptScanCache:
         # Findings are copied per page, so tagging one can't leak into the other.
         assert first["findings"][0] is not second["findings"][0]
 
+    def test_identical_page_html_is_scanned_once(self, monkeypatch):
+        scanned = []
+        monkeypatch.setattr(
+            crawler_module,
+            "safe_get",
+            lambda url, **k: _fake_response("<html>same shell</html>", url=url),
+        )
+        monkeypatch.setattr(
+            crawler_module,
+            "scan_code_for_vulnerabilities",
+            lambda code, **kwargs: scanned.append(code) or {"results": []},
+        )
+        cache = crawler_module.ScanCache()
+
+        for path in ("/a", "/b"):
+            crawler_module.process_page(f"https://example.com{path}", scan_cache=cache)
+
+        assert scanned == ["<html>same shell</html>"]
+
     def test_concurrent_requests_share_one_scan(self):
-        cache = crawler_module.ScriptScanCache()
+        cache = crawler_module.ScanCache()
         started = threading.Event()
         release = threading.Event()
         calls = []
@@ -271,7 +290,7 @@ class TestCrawlWebsiteStream:
         fetched = []
 
         def fake_process_page(
-            url, headers=None, model=None, script_cache=None, throttle=None
+            url, headers=None, model=None, scan_cache=None, throttle=None, **kwargs
         ):
             fetched.append(url)
             if url not in site:
@@ -322,6 +341,32 @@ class TestCrawlWebsiteStream:
         assert sorted(fetched) == ["https://example.com/", "https://example.com/a"]
 
 
+class TestStoppingACrawl:
+    def test_closing_the_stream_cancels_analysis_still_running(self, monkeypatch):
+        events_seen = []
+
+        def fake_process_page(url, cancelled=None, **kwargs):
+            events_seen.append(cancelled)
+            return {"path": url}, ["https://example.com/next"]
+
+        monkeypatch.setattr(crawler_module, "process_page", fake_process_page)
+        monkeypatch.setattr(
+            crawler_module,
+            "fetch_robots_txt",
+            lambda base_url, headers=None: {"found": False, "rules": []},
+        )
+        stream = crawler_module.crawl_website_stream(
+            "https://example.com", "https://example.com"
+        )
+
+        next(stream)
+        (cancelled,) = set(events_seen)
+        assert not cancelled.is_set()
+        stream.close()
+
+        assert cancelled.is_set()
+
+
 class TestSkippedPagesAreReported:
     def _crawl(self, monkeypatch, process_page, robots=None, **kwargs):
         monkeypatch.setattr(crawler_module, "process_page", process_page)
@@ -346,7 +391,7 @@ class TestSkippedPagesAreReported:
         ]
 
         def fake_process_page(
-            url, headers=None, model=None, script_cache=None, throttle=None
+            url, headers=None, model=None, scan_cache=None, throttle=None, **kwargs
         ):
             if url == "https://example.com/":
                 return {"path": "/"}, links
@@ -381,7 +426,7 @@ class TestSkippedPagesAreReported:
 
     def test_done_counts_links_left_unvisited_by_the_page_limit(self, monkeypatch):
         def fake_process_page(
-            url, headers=None, model=None, script_cache=None, throttle=None
+            url, headers=None, model=None, scan_cache=None, throttle=None, **kwargs
         ):
             return {"path": url}, [f"https://example.com/p{i}" for i in range(10)]
 
@@ -391,7 +436,7 @@ class TestSkippedPagesAreReported:
 
     def test_done_reports_zero_when_everything_was_visited(self, monkeypatch):
         def fake_process_page(
-            url, headers=None, model=None, script_cache=None, throttle=None
+            url, headers=None, model=None, scan_cache=None, throttle=None, **kwargs
         ):
             return {"path": url}, []
 
@@ -426,7 +471,7 @@ class TestScriptCoverageIsReported:
         monkeypatch.setattr(
             crawler_module,
             "scan_code_for_vulnerabilities",
-            lambda code, content_type="html", model=None: {
+            lambda code, **kwargs: {
                 "results": [],
                 "truncated": truncated,
             },
@@ -468,7 +513,7 @@ class TestRobotsInTheCrawl:
         calls = []
 
         def fake_process_page(
-            url, headers=None, model=None, script_cache=None, throttle=None
+            url, headers=None, model=None, scan_cache=None, throttle=None, **kwargs
         ):
             calls.append((url, throttle))
             links = ["https://example.com/admin/public", "https://example.com/x?sid=1"]
@@ -555,7 +600,7 @@ class TestUnreachableRobotsTxt:
         fetched = []
 
         def fake_process_page(
-            url, headers=None, model=None, script_cache=None, throttle=None
+            url, headers=None, model=None, scan_cache=None, throttle=None, **kwargs
         ):
             fetched.append(url)
             return {"path": url}, []

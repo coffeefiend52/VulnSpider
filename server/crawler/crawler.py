@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import logging
 import threading
 import time
@@ -94,13 +95,15 @@ def _same_host(a: str, b: str) -> bool:
     return urlparse(a).netloc.lower() == urlparse(b).netloc.lower()
 
 
-class ScriptScanCache:
-    """Scan each linked script URL at most once per crawl.
+class ScanCache:
+    """Run each LLM scan at most once per crawl.
 
-    Most sites share one bundle across every page, and without this each page
-    re-downloaded it and re-ran the (slow) LLM scan on identical content.
-    Thread-safe: a page that asks for a script another worker is already
-    scanning waits for that result instead of starting a second scan.
+    Keyed by script URL for linked scripts: most sites share one bundle
+    across every page, and without this each page re-downloaded it and re-ran
+    the (slow) LLM scan on identical content. Keyed by a hash of the HTML for
+    pages, since many sites (single-page apps especially) serve the same HTML
+    at every path. Thread-safe: a page that asks for a scan another worker is
+    already running waits for that result instead of starting a second one.
     """
 
     def __init__(self):
@@ -152,15 +155,23 @@ def _throttled_get(url, headers, throttle):
     return safe_get(url, headers=headers, timeout=10)
 
 
-def _scan_script(url, headers, model, throttle=None):
+def _scan_script(url, headers, model, cancelled=None, throttle=None):
     response = _throttled_get(url, headers, throttle)
     response.raise_for_status()
-    scan = scan_code_for_vulnerabilities(response.text, content_type="js", model=model)
+    scan = scan_code_for_vulnerabilities(
+        response.text, cancelled=cancelled, content_type="js", model=model
+    )
     return scan, run_rules(response.text, JS)
 
 
 def fetch_linked_scripts(
-    soup, page_url, headers=None, model=OLLAMA_MODEL, script_cache=None, throttle=None
+    soup,
+    page_url,
+    cancelled=None,
+    headers=None,
+    model=OLLAMA_MODEL,
+    scan_cache=None,
+    throttle=None,
 ):
     """Fetch and scan same-domain JS files referenced by <script src>.
 
@@ -172,7 +183,7 @@ def fetch_linked_scripts(
     * candidates: pre-filter rule hits
     * truncated: one per script only partly sent to the LLM
     """
-    cache = script_cache or ScriptScanCache()
+    cache = scan_cache or ScanCache()
     results = []
     errors = []
     candidates = []
@@ -188,7 +199,10 @@ def fetch_linked_scripts(
 
         try:
             scan, rule_hits = cache.get(
-                full_url, lambda u=full_url: _scan_script(u, headers, model, throttle)
+                ("script", full_url),
+                lambda u=full_url: _scan_script(
+                    u, headers, model, cancelled=cancelled, throttle=throttle
+                ),
             )
         except requests.RequestException as e:
             logger.warning("Failed to fetch linked script %s: %s", full_url, e)
@@ -224,14 +238,21 @@ def _is_html(response) -> bool:
 
 
 def process_page(
-    url, headers=None, model=OLLAMA_MODEL, script_cache=None, throttle=None
+    url,
+    cancelled=None,
+    headers=None,
+    model=OLLAMA_MODEL,
+    scan_cache=None,
+    throttle=None,
 ):
     """Fetch and analyse one page.
 
     Returns (page_data, links): *links* are the same-host URLs found on the
     page, resolved against the page's final URL, for the crawler to follow.
-    Raises SkippedPage if the response isn't HTML or redirected off-site.
+    Raises SkippedPage if the response isn't HTML or redirected off-site, and
+    AnalysisCancelled if *cancelled* was set before its analysis started.
     """
+    cache = scan_cache or ScanCache()
     response = _throttled_get(url, headers, throttle)
     response.raise_for_status()
     final_url = response.url or url
@@ -245,13 +266,21 @@ def process_page(
     # Parse once; reuse soup for link collection and script fetching
     soup = BeautifulSoup(raw_html, "html.parser")
 
-    html_scan = scan_code_for_vulnerabilities(raw_html, model=model)
+    # Cached results are shared between pages: only copied from below, never
+    # changed in place.
+    html_scan = cache.get(
+        ("page", hashlib.sha256(raw_html.encode("utf-8")).hexdigest()),
+        lambda: scan_code_for_vulnerabilities(
+            raw_html, cancelled=cancelled, model=model
+        ),
+    )
     scripts = fetch_linked_scripts(
         soup,
         final_url,
+        cancelled=cancelled,
         headers=headers,
         model=model,
-        script_cache=script_cache,
+        scan_cache=cache,
         throttle=throttle,
     )
     code_analysis_errors = scripts["errors"]
@@ -357,7 +386,11 @@ def crawl_website_stream(
     # Frontier holds (url, depth) tuples — depth 0 is the start URL
     frontier = deque([(start_url, 0)])
     pages_done = 0
-    script_cache = ScriptScanCache()
+    scan_cache = ScanCache()
+    # Set when the crawl ends, however it ends. Pages still being processed
+    # then don't start any more model calls: otherwise a stopped scan's
+    # queued pages would keep the model busy, and the next scan waiting.
+    cancelled = threading.Event()
 
     # Merge caller-supplied headers with the default User-Agent
     merged_headers = {**_DEFAULT_HEADERS, **(headers or {})}
@@ -415,9 +448,10 @@ def crawl_website_stream(
                 future = executor.submit(
                     process_page,
                     url,
-                    merged_headers,
-                    model,
-                    script_cache,
+                    cancelled=cancelled,
+                    headers=merged_headers,
+                    model=model,
+                    scan_cache=scan_cache,
                     throttle=throttle,
                 )
                 in_flight[future] = (url, depth)
@@ -452,6 +486,7 @@ def crawl_website_stream(
                             queued_urls.add(new_url)
                             frontier.append((new_url, depth + 1))
     finally:
+        cancelled.set()
         executor.shutdown(cancel_futures=True, wait=False)
 
     yield {

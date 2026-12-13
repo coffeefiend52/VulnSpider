@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 
 import pytest
 
@@ -172,6 +174,40 @@ class TestModelOutputNormalization:
         )
 
 
+def _finding(content):
+    return {
+        "content": content,
+        "lines": 1,
+        "type": "secret",
+        "vulnerabilities": [_vuln()],
+    }
+
+
+class TestRunawayAnswers:
+    def test_a_cut_off_answer_keeps_its_complete_findings(self, monkeypatch):
+        whole = json.dumps({"results": [_finding("a"), _finding("b")]})
+        cut = whole[: whole.index('"b"') + 2]  # stops inside the second finding
+
+        result = _scan_with_response(monkeypatch, cut)
+
+        assert [f["content"] for f in result["results"]] == ["a"]
+        assert "cut off" in result["error"]
+
+    def test_a_cut_off_answer_with_no_complete_findings_is_an_error(self, monkeypatch):
+        result = _scan_with_response(monkeypatch, '{"results": [{"content": "a", "li')
+
+        assert result["results"] == []
+        assert "cut off" in result["error"]
+
+    def test_repeated_findings_are_reported_once(self, monkeypatch):
+        result = _scan_with_response(
+            monkeypatch, {"results": [_finding("a"), _finding("a"), _finding("b")]}
+        )
+
+        assert [f["content"] for f in result["results"]] == ["a", "b"]
+        assert "error" not in result
+
+
 class TestPromptInjectionResistance:
     def test_content_markers_are_unique_per_request(self):
         first = code_analysis._build_prompt("x", "html")
@@ -231,6 +267,13 @@ class TestModelSettings:
         # 4 chars per token, plus room for the prompt and the reply.
         assert llm.num_ctx >= code_analysis._MAX_INPUT_CHARS // 4 + 2048
 
+    def test_answer_length_is_capped(self):
+        # Without a cap, a model stuck repeating itself ran for over ten
+        # minutes, and the timeout can't stop it while tokens keep arriving.
+        llm = code_analysis._new_ollama("some-test-model")
+        assert llm.num_predict == code_analysis._OLLAMA_NUM_PREDICT
+        assert 0 < llm.num_predict <= 4096
+
     def test_decoding_is_deterministic(self):
         llm = code_analysis._new_ollama("some-test-model")
         assert llm.temperature == 0
@@ -258,6 +301,152 @@ class TestTruncationIsReported:
 
     def test_input_that_fits_has_no_truncation_key(self, monkeypatch):
         assert "truncated" not in self._scan(monkeypatch, "<html></html>")
+
+    def test_blanked_content_does_not_count_towards_the_limit(self, monkeypatch):
+        style = "<style>" + "a{}" * code_analysis._MAX_INPUT_CHARS + "</style>"
+
+        assert "truncated" not in self._scan(monkeypatch, style + "<p>x</p>")
+
+    def test_truncation_is_reported_in_original_characters(self, monkeypatch):
+        style = "<style>" + "a{}" * 1000 + "</style>"
+        code = style + "x" * code_analysis._MAX_INPUT_CHARS
+
+        result = self._scan(monkeypatch, code)
+
+        # The model read up to the limit of the condensed text, which is
+        # further into the original by the length of what was blanked.
+        assert result["truncated"] == {
+            "analyzed_chars": code_analysis._MAX_INPUT_CHARS + 3000,
+            "total_chars": len(code),
+        }
+
+
+class TestCondensedInput:
+    def test_the_model_does_not_read_stylesheets(self, monkeypatch):
+        prompts = []
+
+        class FakeLLM:
+            def invoke(self, prompt):
+                prompts.append(prompt)
+                return json.dumps({"results": []})
+
+        monkeypatch.setattr(code_analysis, "_get_ollama", lambda model: FakeLLM())
+
+        code_analysis.scan_code_for_vulnerabilities(
+            "<style>.secret-css { color: red }</style><p>x</p>", model="fake"
+        )
+
+        (prompt,) = prompts
+        assert "secret-css" not in prompt
+        assert "<style></style><p>x</p>" in prompt
+
+    def test_findings_quote_the_original_source(self, monkeypatch):
+        class FakeLLM:
+            def invoke(self, prompt):
+                return json.dumps(
+                    {
+                        "results": [
+                            {
+                                "content": "<style></style>",
+                                "lines": 1,
+                                "type": "comment",
+                                "vulnerabilities": [_vuln()],
+                            }
+                        ]
+                    }
+                )
+
+        monkeypatch.setattr(code_analysis, "_get_ollama", lambda model: FakeLLM())
+
+        result = code_analysis.scan_code_for_vulnerabilities(
+            "<p>a</p>\n<style>b{}</style>\n", model="fake"
+        )
+
+        (finding,) = result["results"]
+        assert finding["lines"] == 2
+        assert finding["content"] == "<style>b{}</style>"
+
+
+class TestModelSlots:
+    def test_calls_wait_for_a_free_slot(self, monkeypatch):
+        lock = threading.Lock()
+        running = [0]
+        most = [0]
+
+        class FakeLLM:
+            def invoke(self, prompt):
+                with lock:
+                    running[0] += 1
+                    most[0] = max(most[0], running[0])
+                time.sleep(0.05)
+                with lock:
+                    running[0] -= 1
+                return json.dumps({"results": []})
+
+        monkeypatch.setattr(code_analysis, "_get_ollama", lambda model: FakeLLM())
+        one_slot = threading.BoundedSemaphore(1)
+        monkeypatch.setattr(code_analysis, "_model_slots", one_slot)
+
+        threads = [
+            threading.Thread(
+                args=("<p></p>",),
+                kwargs={"model": "fake"},
+                target=code_analysis.scan_code_for_vulnerabilities,
+            )
+            for _ in range(4)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+
+        assert most[0] == 1
+
+    def test_a_cancelled_scan_makes_no_model_call(self, monkeypatch):
+        class FakeLLM:
+            def invoke(self, prompt):
+                raise AssertionError("the model was called")
+
+        monkeypatch.setattr(code_analysis, "_get_ollama", lambda model: FakeLLM())
+        cancelled = threading.Event()
+        cancelled.set()
+
+        with pytest.raises(code_analysis.AnalysisCancelled):
+            code_analysis.scan_code_for_vulnerabilities(
+                "<p></p>", cancelled=cancelled, model="fake"
+            )
+
+
+def _shared_prefix(a: str, b: str) -> str:
+    return a[: next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), len(a))]
+
+
+class TestPromptReuse:
+    def test_instructions_come_before_anything_that_varies(self):
+        first = code_analysis._build_prompt("first page", "html")
+        second = code_analysis._build_prompt("second page", "html")
+
+        shared = _shared_prefix(first, second)
+
+        assert "Return ONLY a valid JSON object" in shared
+        assert "Missing CSRF token" in shared
+        assert "Type definitions" in shared
+        assert "first page" not in shared
+
+    def test_html_and_js_prompts_share_the_common_checklist(self):
+        shared = _shared_prefix(
+            code_analysis._build_prompt("x", "html"),
+            code_analysis._build_prompt("x", "js"),
+        )
+
+        assert "postMessage() without origin validation" in shared
+
+    def test_rule_covered_issues_are_left_to_the_rules(self):
+        prompt = code_analysis._build_prompt("x", "html")
+
+        rule_section = prompt.split("so do NOT report them:")[1]
+        assert "use of var" in rule_section
+        assert "javascript: hrefs" in rule_section
 
 
 @pytest.mark.parametrize("content_type", ["html", "js"])

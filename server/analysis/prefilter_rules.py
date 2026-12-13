@@ -15,6 +15,7 @@ Rules run on the full content, not the 32 KB slice sent to the model.
 
 from __future__ import annotations
 
+import bisect
 import re
 from dataclasses import dataclass
 
@@ -227,8 +228,13 @@ RULES: tuple[Rule, ...] = (
         "html-comment-sensitive",
         "comment",
         "low",
-        r"<!--[\s\S]*?(?:password|passwd|secret|api[_-]?key|token|todo|fixme)"
-        r"[\s\S]*?-->",
+        # (?:(?!-->)[\s\S]) keeps each match inside one comment: a plain
+        # [\s\S]*? ran on past a comment's end, so a harmless comment was
+        # reported for a keyword in a later one, and every comment without a
+        # keyword was scanned against the rest of the document.
+        r"<!--(?:(?!-->)[\s\S])*?"
+        r"(?:password|passwd|secret|api[_-]?key|token|todo|fixme)"
+        r"(?:(?!-->)[\s\S])*?-->",
         "An HTML comment mentions credentials or unfinished work, and comments are "
         "sent to every visitor.",
         "Remove the comment from production markup.",
@@ -329,26 +335,40 @@ MARKUP_SINK_RULES = frozenset(
 _SNIPPET_MAX = 200
 
 
-def _line_snippet(content: str, start: int) -> tuple[int, str]:
-    line_start = content.rfind("\n", 0, start) + 1
-    line_end = content.find("\n", start)
-    if line_end == -1:
-        line_end = len(content)
-    line = content[line_start:line_end].strip()
-    if len(line) > _SNIPPET_MAX:
-        line = line[:_SNIPPET_MAX] + "…"
-    return content.count("\n", 0, start) + 1, line
+class _Lines:
+    """Line lookup for one piece of content. The newline offsets are found
+    once, on first use, rather than counted from the start of the content
+    for every match, which was slow on big scripts with many matches."""
+
+    def __init__(self, content: str):
+        self._content = content
+        self._newlines: list[int] | None = None
+
+    def snippet(self, start: int) -> tuple[int, str]:
+        """The 1-based line containing offset *start*, and that line."""
+        if self._newlines is None:
+            self._newlines = [m.start() for m in re.finditer("\n", self._content)]
+        index = bisect.bisect_left(self._newlines, start)
+        line_start = self._newlines[index - 1] + 1 if index else 0
+        line_end = (
+            self._newlines[index] if index < len(self._newlines) else len(self._content)
+        )
+        line = self._content[line_start:line_end].strip()
+        if len(line) > _SNIPPET_MAX:
+            line = line[:_SNIPPET_MAX] + "…"
+        return index + 1, line
 
 
 def run_rules(content: str, content_type: str = HTML) -> list[Candidate]:
     """Return one Candidate per (rule, line) match in *content*."""
     candidates: list[Candidate] = []
+    lines = _Lines(content)
     for rule in RULES:
         if content_type not in rule.content_types:
             continue
         seen_lines: set[int] = set()
         for match in rule.pattern.finditer(content):
-            line, snippet = _line_snippet(content, match.start())
+            line, snippet = lines.snippet(match.start())
             if line in seen_lines:
                 continue
             seen_lines.add(line)

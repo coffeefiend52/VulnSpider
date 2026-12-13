@@ -157,12 +157,13 @@ aren't saved, but pages fetched with them are.
 - Python 3.11+
 - Node.js 20+
 - [Ollama](https://ollama.com) running locally (or reachable), with a code
-  model pulled, e.g. `ollama pull qwen2.5-coder:7b`
+  model pulled, e.g. `ollama pull qwen2.5-coder:3b`
 
 ## Quick start (Docker)
 
-The simplest way to run everything (client, API, and Ollama) together is
-Docker Compose. See [DOCKER.md](DOCKER.md).
+The simplest way to run the client and API is Docker Compose, with
+[Ollama](https://ollama.com) installed on the same machine. See
+[DOCKER.md](DOCKER.md).
 
 ```bash
 docker-compose up --build
@@ -247,8 +248,10 @@ Environment variables (all optional, sensible defaults apply):
 | Variable               | Default                                       | Purpose                                              |
 | ---------------------- | --------------------------------------------- | ---------------------------------------------------- |
 | `OLLAMA_BASE_URL`      | `http://localhost:11434`                      | Where to reach Ollama                                |
-| `OLLAMA_MODEL`         | `qwen2.5-coder:7b`                            | Default model for code scanning                      |
+| `OLLAMA_MODEL`         | `qwen2.5-coder:3b`                            | Default model for code scanning                      |
 | `OLLAMA_TIMEOUT_SECONDS` | `120`                                       | Timeout for each model call                          |
+| `OLLAMA_NUM_PARALLEL`  | `1`                                           | Model calls made at once; match Ollama's own setting |
+| `OLLAMA_NUM_PREDICT`   | `2048`                                        | Most tokens the model may write per answer; stops a model stuck repeating itself |
 | `OLLAMA_NUM_CTX`       | `16384`                                       | Model context window in tokens; must fit a 32 KB page |
 | `CORS_ORIGINS`         | `http://localhost:3000,http://localhost:4000,http://localhost:5173` | Allowed frontend origins |
 | `ALLOWED_HOSTS`        | `localhost,127.0.0.1,[::1]`                   | Host header names the API answers to                 |
@@ -301,7 +304,7 @@ belongs to another account.
   "max_pages": 50,
   "max_depth": 5,
   "respect_robots": false,
-  "model": "qwen2.5-coder:7b"
+  "model": "qwen2.5-coder:3b"
 }
 ```
 

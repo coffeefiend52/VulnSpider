@@ -21,6 +21,44 @@ On startup the API container pulls its model (`OLLAMA_MODEL`) from Ollama
 before serving, so the first start can take a while, and the container exits
 if it can't reach Ollama.
 
+### Ollama
+Compose expects Ollama to be installed and running on this machine, not in a
+container: install it from [ollama.com](https://ollama.com), and the API
+reaches it at `http://host.docker.internal:11434`. Ollama in Docker Desktop on
+Windows can't use the GPU, so it ran every scan on the CPU only, which was
+very slow. A native install can use a GPU it supports; check with
+`ollama ps` during a scan, where `PROCESSOR` shows `100% CPU` if it isn't.
+
+Ollama skips a GPU built into the processor (an integrated GPU, such as AMD
+Radeon 890M) unless `OLLAMA_IGPU_ENABLE=1` is set; its log says "dropping
+integrated GPU" when it does. To try it, set the variable for your user and
+restart Ollama from the Start menu:
+
+```powershell
+[Environment]::SetEnvironmentVariable("OLLAMA_IGPU_ENABLE", "1", "User")
+```
+
+The default model is `qwen2.5-coder:3b`, which is small enough to scan at a
+usable speed on a CPU. On a machine with a GPU, a bigger model such as
+`qwen2.5-coder:7b` gives better findings: pick it per scan, or set
+`OLLAMA_MODEL`.
+
+If the API can't connect, make Ollama listen on every interface by setting
+`OLLAMA_HOST=0.0.0.0` in its environment and restarting it. Ollama has no
+authentication, so set this way it's reachable from your network unless your
+firewall blocks port 11434.
+
+To run Ollama in a container instead (e.g. a Linux machine with an NVIDIA GPU
+set up for Docker), start the `docker-ollama` profile and point the API at
+it:
+
+```bash
+OLLAMA_BASE_URL=http://ollama:11434 docker compose --profile docker-ollama up -d
+```
+
+Give that service the GPU with a `deploy.resources.reservations.devices`
+entry; without one it runs on the CPU.
+
 ### Using Docker directly
 The API container needs to reach an Ollama server. Without
 `OLLAMA_BASE_URL` it looks for Ollama inside its own container and exits, so
@@ -64,8 +102,13 @@ The full list, with defaults, is in the README's
 changed for Docker:
 
 - `OLLAMA_BASE_URL`: Where to reach Ollama (compose sets
-  `http://ollama:11434`)
+  `http://host.docker.internal:11434`, Ollama on this machine)
 - `OLLAMA_MODEL`: The model to pull on startup and scan with by default
+  (`qwen2.5-coder:3b`)
+- `OLLAMA_NUM_PARALLEL`: How many model calls the API makes at once (default
+  `1`). Set it to the same value as Ollama's own `OLLAMA_NUM_PARALLEL`. More
+  calls than Ollama runs at once only queue there, where the wait counts
+  towards `OLLAMA_TIMEOUT_SECONDS`.
 - `OLLAMA_NUM_CTX`: Model context window in tokens (default `16384`). Larger
   uses more memory while scanning; if Ollama runs out, lower it.
 - `ALLOWED_HOSTS`: Host header names the API answers to

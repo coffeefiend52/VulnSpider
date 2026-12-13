@@ -168,6 +168,24 @@ def test_candidate_reports_line_and_snippet():
     assert candidate.severity == "high"
 
 
+def test_lines_are_counted_for_matches_anywhere_in_the_content():
+    content = "x\nvar a;\nx\nx\nvar b;\nx\nvar c;"
+    hits = [c for c in run_rules(content, JS) if c.rule_id == "js-var-declaration"]
+    assert [(c.line, c.snippet) for c in hits] == [
+        (2, "var a;"),
+        (5, "var b;"),
+        (7, "var c;"),
+    ]
+
+
+def test_a_comment_is_not_flagged_for_a_keyword_in_a_later_comment():
+    content = "<!-- layout -->\n<p>x</p>\n<!-- TODO: fix -->"
+    hits = [
+        c for c in run_rules(content, HTML) if c.rule_id == "html-comment-sensitive"
+    ]
+    assert [(c.line, c.snippet) for c in hits] == [(3, "<!-- TODO: fix -->")]
+
+
 def test_one_candidate_per_rule_per_line():
     content = "a.innerHTML = b; c.innerHTML = d;"
     hits = [c for c in run_rules(content, JS) if c.rule_id == "dom-innerhtml"]

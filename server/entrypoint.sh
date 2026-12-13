@@ -13,7 +13,7 @@ import sys
 import requests
 
 base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
-model = os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b")
+model = os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:3b")
 
 print(f"Pulling Ollama model: {model} ...", flush=True)
 try:
@@ -44,7 +44,8 @@ try:
     print("ERROR: pull stream ended without success status", flush=True)
     sys.exit(1)
 except Exception as e:
-    print(f"ERROR: failed to pull model: {e}", flush=True)
+    print(f"ERROR: failed to pull model from {base_url}: {e}", flush=True)
+    print("Is Ollama running there? See \"Ollama\" in DOCKER.md.", flush=True)
     sys.exit(1)
 EOF
 
