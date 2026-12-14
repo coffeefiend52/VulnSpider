@@ -16,10 +16,13 @@ interface PathCardProps {
 export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) {
   return (
     <Card
+      aria-current={isSelected ? 'page' : undefined}
       className={`path-card accent accent-${pageStatus(summary)} ${isSelected ? 'selected' : ''}`}
+      component="button"
       onClick={onClick}
       padding="sm"
       radius="md"
+      type="button"
     >
       <Group gap="xs" mb={4} wrap="nowrap">
         <IconFileText size={14} style={{ flexShrink: 0 }} />

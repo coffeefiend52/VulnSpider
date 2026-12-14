@@ -131,6 +131,27 @@ describe('ChecklistPage', () => {
     expect(status).toHaveValue('Open');
   });
 
+  it('says when a note has saved', async () => {
+    const patch = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') return patch();
+        if (url.endsWith('/targets')) return jsonResponse({ targets: [target] });
+        if (url.endsWith('/scans')) return jsonResponse({ scans: [scan] });
+        return jsonResponse({ items: [item] });
+      }),
+    );
+    renderPage();
+    const notes = await screen.findByLabelText('Notes for dom-innerhtml');
+
+    fireEvent.change(notes, { target: { value: 'checked by hand' } });
+    fireEvent.blur(notes);
+
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    expect(patch).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an empty state when there are no targets', async () => {
     vi.stubGlobal(
       'fetch',

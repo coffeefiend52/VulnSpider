@@ -381,6 +381,25 @@ describe('App saved scans', () => {
     expect(screen.getByText('Site checks')).toBeTruthy();
   });
 
+  it('moves through the page list with the arrow keys', async () => {
+    window.history.replaceState(null, '', '/scans/7');
+    stubServer('alice', undefined, {
+      '/scans/7': { ...savedScan, pages: [PAGE, { ...PAGE, path: '/second' }] },
+      '/targets/3/checklist': { items: [] },
+    });
+    renderApp();
+    await screen.findByRole('heading', { name: '/first' });
+
+    const first = screen.getByRole('button', { name: /^\/first/ });
+    expect(first.getAttribute('aria-current')).toBe('page');
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+
+    expect(await screen.findByRole('heading', { name: '/second' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^\/second/ }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(await screen.findByRole('heading', { name: 'Site overview' })).toBeTruthy();
+  });
+
   it('goes back to the form, and to /, on New Scan', async () => {
     window.history.replaceState(null, '', '/scans/7');
     stubServer('alice', undefined, {

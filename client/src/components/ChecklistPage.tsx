@@ -26,6 +26,7 @@ import type {
 import { API_URL, apiFetch } from '../api';
 import { describeLocation } from '../utils/checklistLocation';
 import { plural } from '../utils/plural';
+import { ErrorAlert } from './ErrorAlert';
 import { SeverityBadge } from './SeverityBadge';
 
 type Status = ChecklistItem['status'];
@@ -94,6 +95,11 @@ function errorMessage(e: unknown) {
 
 type Editable = Pick<ChecklistItem, 'notes' | 'status'>;
 
+type NoteState = 'saved' | 'saving';
+
+/** How long "Saved" stays beside a note after it saves. */
+const SAVED_SHOWN_MS = 2500;
+
 const SCAN_STATUS_COLORS: Record<Scan['status'], string> = {
   complete: 'teal',
   failed: 'red',
@@ -117,6 +123,14 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
   // What the server holds for each item, to skip no-op saves and to roll
   // back a change the server rejected.
   const saved = useRef(new Map<string, Editable>());
+  // Notes save when the field loses focus; this says so beside the field.
+  const [noteStates, setNoteStates] = useState<Record<string, NoteState>>({});
+  const noteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const timers = noteTimers.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -168,9 +182,10 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
       prev.map((item) => (item.fingerprint === fingerprint ? { ...item, ...patch } : item)),
     );
 
-  const saveItem = async (fingerprint: string, change: Partial<Editable>) => {
+  /** Saves *change*; true once the server has it. */
+  const saveItem = async (fingerprint: string, change: Partial<Editable>): Promise<boolean> => {
     const before = saved.current.get(fingerprint);
-    if (!before) return;
+    if (!before) return false;
     try {
       const response = await apiFetch(`/targets/${targetId}/checklist/${fingerprint}`, {
         body: JSON.stringify(change),
@@ -180,6 +195,7 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
       if (!response.ok) throw new Error(`Couldn't save the change (${response.status})`);
       saved.current.set(fingerprint, { ...before, ...change });
       setError(null);
+      return true;
     } catch (e) {
       // Show what the server actually holds rather than an unsaved edit.
       const reverted = Object.fromEntries(
@@ -191,6 +207,7 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
           ? "Couldn't reach the server; the change wasn't saved."
           : errorMessage(e),
       );
+      return false;
     }
   };
 
@@ -202,9 +219,29 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
   const handleNotesChange = (fingerprint: string, notes: string) =>
     updateLocal(fingerprint, { notes });
 
-  const handleNotesBlur = (item: ChecklistItem) => {
+  const setNoteState = (fingerprint: string, state: NoteState | undefined) =>
+    setNoteStates((prev) => {
+      const next = { ...prev };
+      if (state) next[fingerprint] = state;
+      else delete next[fingerprint];
+      return next;
+    });
+
+  const handleNotesBlur = async (item: ChecklistItem) => {
     if (saved.current.get(item.fingerprint)?.notes === item.notes) return;
-    void saveItem(item.fingerprint, { notes: item.notes });
+    const { fingerprint } = item;
+    clearTimeout(noteTimers.current.get(fingerprint));
+    setNoteState(fingerprint, 'saving');
+    // A failed save shows the error alert instead.
+    if (!(await saveItem(fingerprint, { notes: item.notes }))) {
+      setNoteState(fingerprint, undefined);
+      return;
+    }
+    setNoteState(fingerprint, 'saved');
+    noteTimers.current.set(
+      fingerprint,
+      setTimeout(() => setNoteState(fingerprint, undefined), SAVED_SHOWN_MS),
+    );
   };
 
   const visibleItems = !statusFilter
@@ -258,11 +295,7 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
           )}
         </Group>
 
-        {error && (
-          <Text c="red" size="sm">
-            {error}
-          </Text>
-        )}
+        {error && <ErrorAlert onClose={() => setError(null)}>{error}</ErrorAlert>}
 
         {scans.length > 0 && (
           <Paper p="sm" radius="md" withBorder>
@@ -335,11 +368,22 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
                     </Group>
                     <ItemLocation item={item} />
                     <Textarea
+                      aria-label={`Notes for ${item.title}`}
                       autosize
                       minRows={1}
-                      onBlur={() => handleNotesBlur(item)}
+                      onBlur={() => void handleNotesBlur(item)}
                       onChange={(e) => handleNotesChange(item.fingerprint, e.currentTarget.value)}
-                      placeholder="Notes"
+                      placeholder="Notes (saved when you leave the field)"
+                      rightSection={
+                        <Text aria-live="polite" c="dimmed" size="xs">
+                          {noteStates[item.fingerprint] === 'saving'
+                            ? 'Saving…'
+                            : noteStates[item.fingerprint] === 'saved'
+                              ? 'Saved'
+                              : ''}
+                        </Text>
+                      }
+                      rightSectionWidth={64}
                       size="xs"
                       value={item.notes}
                     />

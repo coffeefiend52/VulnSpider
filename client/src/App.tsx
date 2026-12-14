@@ -7,6 +7,7 @@ import {
   Loader,
   Progress,
   ScrollArea,
+  SegmentedControl,
   Select,
   Stack,
   Switch,
@@ -24,7 +25,14 @@ import {
   IconSearch,
   IconShieldCheck,
 } from '@tabler/icons-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import './App.css';
 import type { Scan, ScanData, ViewMode } from './types';
@@ -85,6 +93,37 @@ const PAGE_SORTS: { label: string; value: PageSort }[] = [
   { label: 'Scan order', value: 'scan' },
   { label: 'Path A–Z', value: 'path' },
 ];
+
+function ViewLabel({ icon: Icon, text }: { icon: typeof IconCode; text: string }) {
+  return (
+    <Group gap={6} wrap="nowrap">
+      <Icon aria-hidden size={16} />
+      <span>{text}</span>
+    </Group>
+  );
+}
+
+/**
+ * Arrow keys, Home and End move through the page list, opening each page as
+ * it's reached, as in a list of tabs.
+ */
+function onPageListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  const target = event.target as HTMLElement;
+  if (!target.classList.contains('path-card')) return;
+  const cards = [...event.currentTarget.querySelectorAll<HTMLElement>('.path-card')];
+  const index = cards.indexOf(target);
+  const moves: Record<string, number> = {
+    ArrowDown: index + 1,
+    ArrowUp: index - 1,
+    End: cards.length - 1,
+    Home: 0,
+  };
+  if (!(event.key in moves)) return;
+  event.preventDefault();
+  const card = cards[Math.max(0, Math.min(cards.length - 1, moves[event.key]))];
+  card.focus();
+  card.click();
+}
 
 function hasSkipped(scanData: ScanData) {
   return scanData.skipped.length > 0 || (scanData.pagesNotVisited ?? 0) > 0;
@@ -385,12 +424,15 @@ function App() {
           </div>
 
           <ScrollArea className="navbar-scroll">
-            <Stack gap="xs" p="sm">
+            <Stack gap="xs" onKeyDown={onPageListKeyDown} p="sm">
               <Card
+                aria-current={showOverview ? 'page' : undefined}
                 className={`path-card accent accent-brand ${showOverview ? 'selected' : ''}`}
+                component="button"
                 onClick={() => setShowOverview(true)}
                 padding="sm"
                 radius="md"
+                type="button"
               >
                 <Group gap="xs" wrap="nowrap">
                   <IconLayoutDashboard size={14} style={{ flexShrink: 0 }} />
@@ -468,24 +510,15 @@ function App() {
           <main className="app-main">
             <Group className="content-header" justify="space-between" mb="md">
               <Title order={4}>{selectedPath}</Title>
-              <Group gap="xs">
-                <Button
-                  leftSection={<IconFileText size={16} />}
-                  onClick={() => setViewMode('findings')}
-                  size="sm"
-                  variant={viewMode === 'findings' ? 'filled' : 'light'}
-                >
-                  Findings
-                </Button>
-                <Button
-                  leftSection={<IconCode size={16} />}
-                  onClick={() => setViewMode('code')}
-                  size="sm"
-                  variant={viewMode === 'code' ? 'filled' : 'light'}
-                >
-                  Code View
-                </Button>
-              </Group>
+              <SegmentedControl
+                aria-label="View"
+                data={[
+                  { label: <ViewLabel icon={IconFileText} text="Findings" />, value: 'findings' },
+                  { label: <ViewLabel icon={IconCode} text="Code View" />, value: 'code' },
+                ]}
+                onChange={(v) => setViewMode(v as ViewMode)}
+                value={viewMode}
+              />
             </Group>
 
             {/* Keyed by page, so open findings and the selected line don't carry over. */}

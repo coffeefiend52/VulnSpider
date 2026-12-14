@@ -127,7 +127,13 @@
 }
 
 /* Page list cards */
+/* Page list cards are buttons, so they work from the keyboard. */
 .path-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
   background: var(--surface-page);
   border: 2px solid var(--border);
   border-left-width: 4px;
@@ -145,6 +151,11 @@
 .path-card.selected {
   border-color: var(--brand);
   background: var(--brand-dark);
+}
+
+.path-card:focus-visible {
+  outline: 2px solid var(--brand-light);
+  outline-offset: 2px;
 }
 
 /* Pages listed on the site overview. */
@@ -219,9 +230,47 @@
   flex-shrink: 0;
 }
 
+/* The code and, beside it, the ruler marking where its findings are. */
+.code-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .code-scroll {
   flex: 1;
   overflow: auto;
+}
+
+.code-ruler {
+  position: relative;
+  width: 12px;
+  flex-shrink: 0;
+  background: var(--surface-page);
+  border-left: 1px solid var(--border);
+}
+
+.code-ruler-mark {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 1px;
+  background: var(--severity-medium);
+  cursor: pointer;
+}
+.code-ruler-mark.has-vuln {
+  background: var(--severity-critical);
+}
+.code-ruler-mark.selected {
+  outline: 1px solid var(--text-code);
+}
+
+.code-line:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
 }
 
 .code-display {

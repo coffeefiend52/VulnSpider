@@ -3,6 +3,7 @@ import { IconLock, IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import { AuthError, login, register } from '../api';
+import { ErrorAlert } from './ErrorAlert';
 
 type Mode = 'register' | 'sign-in';
 
@@ -106,11 +107,7 @@ export function AuthPage({ onSignedIn }: AuthPageProps) {
                 value={confirm}
               />
             )}
-            {error && Object.keys(fieldErrors).length === 0 && (
-              <Text c="red" role="alert" size="sm">
-                {error}
-              </Text>
-            )}
+            {error && Object.keys(fieldErrors).length === 0 && <ErrorAlert>{error}</ErrorAlert>}
             <Button
               leftSection={registering ? <IconUserPlus size={16} /> : <IconLock size={16} />}
               loading={submitting}

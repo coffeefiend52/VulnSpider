@@ -92,6 +92,38 @@ describe('CodeView', () => {
     expect(screen.getByText(/1 finding in linked scripts is listed/)).toBeTruthy();
   });
 
+  it('steps through the lines with findings, wrapping round', () => {
+    renderView(
+      site('<a>\nplain\n<b>\n<c>', [
+        finding({ content: 'on one', lines: 1 }),
+        finding({ content: 'on three', lines: 3 }),
+      ]),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next finding' }));
+    expect(screen.getByText('Line 1: 1 of 2')).toBeTruthy();
+    expect(screen.getByText('on one')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next finding' }));
+    expect(screen.getByText('Line 3: 2 of 2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next finding' }));
+    expect(screen.getByText('Line 1: 1 of 2')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to line 3' }));
+    expect(screen.getByText('on three')).toBeTruthy();
+  });
+
+  it('opens a line with findings from the keyboard', () => {
+    renderView(site('<a>', [finding({ content: 'keyed', lines: 1 })]));
+
+    const line = screen.getByRole('button', { name: 'Line 1: 1 finding' });
+    fireEvent.keyDown(line, { key: 'Enter' });
+
+    expect(line.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('keyed')).toBeTruthy();
+  });
+
   it('shows every finding on a clicked line', () => {
     const { container } = renderView(
       site('<a onclick="eval(x)">', [
