@@ -1,0 +1,113 @@
+import type { ChecklistItem, CodeFinding, SeverityLevel, Site } from '../types';
+
+/** Most to least severe. */
+export const SEVERITY_ORDER: readonly SeverityLevel[] = [
+  'critical',
+  'high',
+  'medium',
+  'low',
+  'info',
+];
+
+export function severityRank(severity: SeverityLevel): number {
+  return SEVERITY_ORDER.indexOf(severity);
+}
+
+/** The most severe of *severities*, or null if there are none. */
+export function worstSeverity(severities: Iterable<SeverityLevel>): null | SeverityLevel {
+  let worst: null | SeverityLevel = null;
+  for (const severity of severities) {
+    if (worst === null || severityRank(severity) < severityRank(worst)) worst = severity;
+  }
+  return worst;
+}
+
+/** Sorts copies of *items* most severe first, keeping the original order within a severity. */
+export function sortBySeverity<T>(
+  items: readonly T[],
+  severityOf: (item: T) => null | SeverityLevel,
+) {
+  // Items with no severity (e.g. a finding with no vulnerabilities) go last.
+  const rank = (item: T) => {
+    const severity = severityOf(item);
+    return severity === null ? SEVERITY_ORDER.length : severityRank(severity);
+  };
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
+export function findingSeverity(finding: CodeFinding): null | SeverityLevel {
+  return worstSeverity(finding.vulnerabilities.map((v) => v.severity));
+}
+
+export type SeverityCounts = Record<SeverityLevel, number>;
+
+export interface SiteIssueSummary {
+  /** Issues by severity: code vulnerabilities, header findings and cookie issues. */
+  counts: SeverityCounts;
+  /** Code that couldn't be analysed, so may hide issues. */
+  errors: number;
+  /** Rule hits: places to look, not confirmed issues, so not counted by severity. */
+  ruleHits: number;
+  total: number;
+  /** The most severe issue that isn't just informational, or null if there's none. */
+  worst: Exclude<SeverityLevel, 'info'> | null;
+}
+
+type Verdicts = ReadonlyMap<string, ChecklistItem>;
+
+function emptyCounts(): SeverityCounts {
+  return { critical: 0, high: 0, info: 0, low: 0, medium: 0 };
+}
+
+/**
+ * Every issue on a page, from all its checks. Anything marked a false
+ * positive on the checklist is left out.
+ */
+export function summarizeSite(site: Site, verdicts: Verdicts = new Map()): SiteIssueSummary {
+  const dismissed = (fingerprint?: string) =>
+    fingerprint !== undefined && verdicts.get(fingerprint)?.status === 'false_positive';
+
+  const severities: SeverityLevel[] = [
+    ...site.code_analysis
+      .filter((f) => !dismissed(f.fingerprint))
+      .flatMap((f) => f.vulnerabilities.map((v) => v.severity)),
+    ...site.header_analysis.filter((h) => !dismissed(h.fingerprint)).map((h) => h.severity),
+    ...site.cookie_analysis
+      .flatMap((c) => c.issues)
+      .filter((i) => !dismissed(i.fingerprint))
+      .map((i) => i.severity),
+  ];
+
+  const counts = emptyCounts();
+  for (const severity of severities) counts[severity]++;
+  const worst = worstSeverity(severities.filter((s) => s !== 'info'));
+
+  return {
+    counts,
+    errors: site.code_analysis_errors.length,
+    ruleHits: site.prefilter_candidates.filter((c) => !dismissed(c.fingerprint)).length,
+    total: severities.length,
+    worst: worst === 'info' ? null : worst,
+  };
+}
+
+/** The summaries of several pages added together. */
+export function summarizeSites(sites: Site[], verdicts?: Verdicts): SiteIssueSummary {
+  const total: SiteIssueSummary = {
+    counts: emptyCounts(),
+    errors: 0,
+    ruleHits: 0,
+    total: 0,
+    worst: null,
+  };
+  for (const site of sites) {
+    const summary = summarizeSite(site, verdicts);
+    for (const severity of SEVERITY_ORDER) total.counts[severity] += summary.counts[severity];
+    total.errors += summary.errors;
+    total.ruleHits += summary.ruleHits;
+    total.total += summary.total;
+  }
+  const worst = worstSeverity(SEVERITY_ORDER.filter((s) => s !== 'info' && total.counts[s] > 0));
+  total.worst = worst === 'info' ? null : worst;
+  return total;
+}

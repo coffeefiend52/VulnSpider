@@ -1,10 +1,12 @@
 import { Badge, Card, Group, Text } from '@mantine/core';
 import { IconFileText } from '@tabler/icons-react';
+import { useContext } from 'react';
 
 import type { Site } from '../types';
 
 import { plural } from '../utils/plural';
-import { severityCounts } from '../utils/severityCounts';
+import { summarizeSite } from '../utils/severity';
+import { VerdictContext } from '../utils/verdicts';
 
 interface PathCardProps {
   isSelected: boolean;
@@ -15,20 +17,19 @@ interface PathCardProps {
 const SEVERITY_COLOR = {
   critical: 'red',
   high: 'orange',
+  low: 'teal',
   medium: 'yellow',
 } as const;
 
 export function PathCard({ isSelected, onClick, site }: PathCardProps) {
-  const counts = severityCounts(site.code_analysis);
-  const vulnerable = site.code_analysis.filter((f) => f.vulnerabilities.length > 0).length;
-  const errorCount = site.code_analysis_errors.length;
-
-  const maxSeverity =
-    (['critical', 'high', 'medium'] as const).find((severity) => counts[severity] > 0) ?? 'safe';
+  const summary = summarizeSite(site, useContext(VerdictContext));
+  // Only a page with nothing at all to look at is shown as clean: rule hits
+  // and code the model couldn't analyse still need a person to check them.
+  const border = summary.worst ?? (summary.ruleHits > 0 || summary.errors > 0 ? 'review' : 'clean');
 
   return (
     <Card
-      className={`path-card ${isSelected ? 'selected' : ''} severity-border-${maxSeverity}`}
+      className={`path-card ${isSelected ? 'selected' : ''} severity-border-${border}`}
       onClick={onClick}
       padding="sm"
       radius="md"
@@ -40,23 +41,22 @@ export function PathCard({ isSelected, onClick, site }: PathCardProps) {
           {site.path}
         </Text>
       </Group>
-      <Text c="dimmed" size="xs">
-        {plural(site.code_analysis.length, 'finding')}
+      <Text c={summary.total > 0 ? undefined : 'dimmed'} size="xs">
+        {summary.total > 0 ? plural(summary.total, 'issue') : 'No issues found'}
       </Text>
-      {vulnerable > 0 && (
-        <Text c="red.4" size="xs">
-          {/* Counts findings, not vulnerabilities: one finding can have several. */}
-          ⚠️ {vulnerable} with vulnerabilities
+      {summary.ruleHits > 0 && (
+        <Text c="dimmed" size="xs">
+          {plural(summary.ruleHits, 'rule hit')} to review
         </Text>
       )}
-      {errorCount > 0 && (
+      {summary.errors > 0 && (
         <Text c="yellow.5" size="xs">
-          ⚠ {plural(errorCount, 'analysis error')}
+          ⚠ {plural(summary.errors, 'analysis error')}
         </Text>
       )}
-      {maxSeverity !== 'safe' && (
-        <Badge color={SEVERITY_COLOR[maxSeverity]} mt={4} size="xs" variant="light">
-          {maxSeverity.toUpperCase()}
+      {summary.worst && (
+        <Badge color={SEVERITY_COLOR[summary.worst]} mt={4} size="xs" variant="light">
+          {summary.worst.toUpperCase()}
         </Badge>
       )}
     </Card>

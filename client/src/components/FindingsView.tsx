@@ -4,6 +4,7 @@ import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react';
 import type { CodeFinding, FindingTabKey, Site } from '../types';
 
 import { plural } from '../utils/plural';
+import { findingSeverity, sortBySeverity } from '../utils/severity';
 import { CookiesPanel } from './CookiesPanel';
 import { FindingCard } from './FindingCard';
 import { HeadersPanel } from './HeadersPanel';
@@ -26,14 +27,17 @@ export function FindingsView({ site }: FindingsViewProps) {
     truncated_sources: truncated,
   } = site;
 
+  const findings = sortBySeverity(site.code_analysis, findingSeverity);
   const groupedFindings: Record<FindingTabKey, CodeFinding[]> = {
-    all: site.code_analysis,
-    comments: site.code_analysis.filter((f) => f.type === 'comment'),
-    forms: site.code_analysis.filter((f) => f.type === 'form'),
-    scripts: site.code_analysis.filter((f) => f.type.startsWith('script')),
-    secrets: site.code_analysis.filter((f) => f.type === 'secret'),
-    vulnerabilities: site.code_analysis.filter((f) => f.vulnerabilities.length > 0),
+    all: findings,
+    comments: findings.filter((f) => f.type === 'comment'),
+    forms: findings.filter((f) => f.type === 'form'),
+    scripts: findings.filter((f) => f.type.startsWith('script')),
+    secrets: findings.filter((f) => f.type === 'secret'),
+    vulnerabilities: findings.filter((f) => f.vulnerabilities.length > 0),
   };
+  // The model didn't see all of the code, so an empty tab isn't a clean bill.
+  const partlyAnalysed = analysisErrors.length > 0 || truncated.length > 0;
 
   return (
     <>
@@ -68,9 +72,9 @@ export function FindingsView({ site }: FindingsViewProps) {
       <Tabs className="findings-tabs" defaultValue="all">
         <Tabs.List mb="md">
           {(Object.entries(groupedFindings) as [FindingTabKey, CodeFinding[]][]).map(
-            ([key, findings]) => (
+            ([key, tabFindings]) => (
               <Tabs.Tab key={key} value={key}>
-                {key.charAt(0).toUpperCase() + key.slice(1)} ({findings.length})
+                {key.charAt(0).toUpperCase() + key.slice(1)} ({tabFindings.length})
               </Tabs.Tab>
             ),
           )}
@@ -80,15 +84,17 @@ export function FindingsView({ site }: FindingsViewProps) {
         </Tabs.List>
 
         {(Object.entries(groupedFindings) as [FindingTabKey, CodeFinding[]][]).map(
-          ([key, findings]) => (
+          ([key, tabFindings]) => (
             <Tabs.Panel key={key} value={key}>
-              {findings.length === 0 ? (
+              {tabFindings.length === 0 ? (
                 <Text c="dimmed" mt="xl" ta="center">
-                  ✅ No {key} found
+                  {partlyAnalysed
+                    ? `No ${key} found in the code that was analysed. See the note above.`
+                    : `✅ No ${key} found`}
                 </Text>
               ) : (
                 <Accordion classNames={{ item: 'finding-accordion-item' }} variant="separated">
-                  {findings.map((finding, idx) => (
+                  {tabFindings.map((finding, idx) => (
                     <FindingCard finding={finding} key={idx} value={String(idx)} />
                   ))}
                 </Accordion>

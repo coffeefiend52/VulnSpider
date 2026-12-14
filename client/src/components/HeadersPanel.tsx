@@ -2,6 +2,7 @@ import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
 
 import type { HeaderFinding } from '../types';
 
+import { sortBySeverity } from '../utils/severity';
 import { dismissedClass, useVerdict } from '../utils/verdicts';
 import { SeverityBadge } from './SeverityBadge';
 import { VerdictBadge } from './Verdict';
@@ -21,7 +22,7 @@ export function HeadersPanel({ findings }: HeadersPanelProps) {
 
   return (
     <Stack gap="sm">
-      {findings.map((finding, idx) => (
+      {sortBySeverity(findings, (f) => f.severity).map((finding, idx) => (
         <HeaderCard finding={finding} key={idx} />
       ))}
     </Stack>

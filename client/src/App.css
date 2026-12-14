@@ -95,8 +95,17 @@
 .severity-border-medium {
   border-left: 4px solid #f59e0b !important;
 }
-.severity-border-safe {
-  border-left: 4px solid #235347 !important;
+.severity-border-low {
+  border-left: 4px solid #20c997 !important;
+}
+/* Nothing confirmed, but rule hits or analysis errors still to check. */
+.severity-border-review {
+  border-left: 4px solid #868e96 !important;
+}
+/* No accent colour, so nothing suggests "safe"; as wide as the others so
+   every card's text lines up. */
+.severity-border-clean {
+  border-left: 4px solid #3a3a3a !important;
 }
 
 /* Scan form */

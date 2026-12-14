@@ -2,6 +2,7 @@ import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
 
 import type { CookieFinding, CookieIssue } from '../types';
 
+import { sortBySeverity, worstSeverity } from '../utils/severity';
 import { dismissedClass, useVerdict } from '../utils/verdicts';
 import { SeverityBadge } from './SeverityBadge';
 import { VerdictBadge } from './Verdict';
@@ -48,34 +49,36 @@ export function CookiesPanel({ findings }: CookiesPanelProps) {
 
   return (
     <Stack gap="sm">
-      {findings.map((cookie, idx) => (
-        <Paper key={idx} p="sm" radius="sm" withBorder>
-          <Group gap="xs" mb={6}>
-            <Text fw={600} size="sm">
-              🍪 {cookie.name}
+      {sortBySeverity(findings, (c) => worstSeverity(c.issues.map((i) => i.severity))).map(
+        (cookie, idx) => (
+          <Paper key={idx} p="sm" radius="sm" withBorder>
+            <Group gap="xs" mb={6}>
+              <Text fw={600} size="sm">
+                🍪 {cookie.name}
+              </Text>
+              {cookie.issues.length > 0 ? (
+                <Badge color="orange" size="xs" variant="light">
+                  {cookie.issues.length} issue{cookie.issues.length !== 1 ? 's' : ''}
+                </Badge>
+              ) : (
+                <Badge color="teal" size="xs" variant="light">
+                  OK
+                </Badge>
+              )}
+            </Group>
+            <Text c="dimmed" mb={cookie.issues.length > 0 ? 8 : 0} size="xs">
+              <Code>{cookie.raw}</Code>
             </Text>
-            {cookie.issues.length > 0 ? (
-              <Badge color="orange" size="xs" variant="light">
-                {cookie.issues.length} issue{cookie.issues.length !== 1 ? 's' : ''}
-              </Badge>
-            ) : (
-              <Badge color="teal" size="xs" variant="light">
-                OK
-              </Badge>
+            {cookie.issues.length > 0 && (
+              <Stack gap="xs">
+                {sortBySeverity(cookie.issues, (i) => i.severity).map((issue, i) => (
+                  <CookieIssueCard issue={issue} key={i} />
+                ))}
+              </Stack>
             )}
-          </Group>
-          <Text c="dimmed" mb={cookie.issues.length > 0 ? 8 : 0} size="xs">
-            <Code>{cookie.raw}</Code>
-          </Text>
-          {cookie.issues.length > 0 && (
-            <Stack gap="xs">
-              {cookie.issues.map((issue, i) => (
-                <CookieIssueCard issue={issue} key={i} />
-              ))}
-            </Stack>
-          )}
-        </Paper>
-      ))}
+          </Paper>
+        ),
+      )}
     </Stack>
   );
 }
