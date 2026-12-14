@@ -7,7 +7,14 @@ import { dismissedClass, useVerdict } from '../utils/verdicts';
 import { SeverityBadge } from './SeverityBadge';
 import { VerdictBadge } from './Verdict';
 
-function CookieIssueCard({ issue }: { issue: CookieIssue }) {
+/** One cookie issue; *cookieName* labels it when it's shown away from its cookie. */
+export function CookieIssueCard({
+  cookieName,
+  issue,
+}: {
+  cookieName?: string;
+  issue: CookieIssue;
+}) {
   const verdict = useVerdict(issue.fingerprint);
   return (
     <Paper
@@ -18,7 +25,7 @@ function CookieIssueCard({ issue }: { issue: CookieIssue }) {
       <Group gap="xs" justify="space-between" mb={4}>
         <Group gap="xs">
           <Text fw={600} size="sm">
-            {issue.attribute}
+            {cookieName ? `🍪 ${cookieName}: ${issue.attribute}` : issue.attribute}
           </Text>
           <VerdictBadge fingerprint={issue.fingerprint} />
         </Group>

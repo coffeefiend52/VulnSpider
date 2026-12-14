@@ -108,6 +108,20 @@
   border-left: 4px solid #3a3a3a !important;
 }
 
+/* The site overview entry, set apart from the pages below it. */
+.overview-card {
+  border-left: 4px solid #8eb69b !important;
+}
+
+/* Pages listed on the site overview. */
+.overview-page {
+  background: #252525;
+  transition: border-color 0.2s ease;
+}
+.overview-page:hover {
+  border-color: #235347;
+}
+
 /* Scan form */
 .scan-form-wrapper {
   display: flex;

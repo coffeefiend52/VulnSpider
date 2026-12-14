@@ -9,6 +9,15 @@ export const SEVERITY_ORDER: readonly SeverityLevel[] = [
   'info',
 ];
 
+/** Mantine colours for each severity, used for every severity badge and accent. */
+export const SEVERITY_COLORS: Record<SeverityLevel, string> = {
+  critical: 'red',
+  high: 'orange',
+  info: 'gray',
+  low: 'teal',
+  medium: 'yellow',
+};
+
 export function severityRank(severity: SeverityLevel): number {
   return SEVERITY_ORDER.indexOf(severity);
 }
@@ -52,6 +61,28 @@ export interface SiteIssueSummary {
   /** The most severe issue that isn't just informational, or null if there's none. */
   worst: Exclude<SeverityLevel, 'info'> | null;
 }
+
+/**
+ * How a page is marked in the page list: its worst issue, or "review" when it
+ * has only rule hits or code the model couldn't analyse, which still need a
+ * person to check them. Only a page with nothing at all is "clean".
+ */
+export type PageStatus = 'clean' | 'review' | NonNullable<SiteIssueSummary['worst']>;
+
+export function pageStatus(summary: SiteIssueSummary): PageStatus {
+  if (summary.worst) return summary.worst;
+  return summary.ruleHits > 0 || summary.errors > 0 ? 'review' : 'clean';
+}
+
+/** Most to least in need of attention. */
+export const PAGE_STATUS_ORDER: readonly PageStatus[] = [
+  'critical',
+  'high',
+  'medium',
+  'low',
+  'review',
+  'clean',
+];
 
 type Verdicts = ReadonlyMap<string, ChecklistItem>;
 

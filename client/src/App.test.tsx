@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UNAUTHORIZED_EVENT } from './api';
@@ -349,6 +349,36 @@ describe('App saved scans', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Rule hits/ }));
     expect(await screen.findByText('Marked false positive')).toBeTruthy();
+  });
+
+  it('lists the most severe pages first and opens the site overview', async () => {
+    window.history.replaceState(null, '', '/scans/7');
+    const header = {
+      description: 'No CSP',
+      header: 'Content-Security-Policy',
+      present: false,
+      recommendation: 'r',
+      severity: 'critical',
+      value: null,
+    };
+    stubServer('alice', undefined, {
+      '/scans/7': {
+        ...savedScan,
+        pages: [PAGE, { ...PAGE, header_analysis: [header], path: '/second' }],
+      },
+      '/targets/3/checklist': { items: [] },
+    });
+    renderApp();
+    await screen.findByRole('heading', { name: '/first' });
+
+    const nav = screen.getByRole('navigation');
+    const text = nav.textContent ?? '';
+    expect(text.indexOf('/second')).toBeLessThan(text.indexOf('/first'));
+
+    fireEvent.click(within(nav).getByText('Site overview'));
+    expect(await screen.findByRole('heading', { name: 'Site overview' })).toBeTruthy();
+    expect(screen.getByText('Pages needing attention')).toBeTruthy();
+    expect(screen.getByText('Site checks')).toBeTruthy();
   });
 
   it('goes back to the form, and to /, on New Scan', async () => {

@@ -1,12 +1,15 @@
 import {
   Badge,
   Button,
+  Card,
   Divider,
   Group,
   Loader,
   Progress,
   ScrollArea,
+  Select,
   Stack,
+  Switch,
   Text,
   Title,
   Tooltip,
@@ -15,6 +18,7 @@ import {
   IconCheckbox,
   IconCode,
   IconFileText,
+  IconLayoutDashboard,
   IconLogout,
   IconPlayerStop,
   IconSearch,
@@ -27,17 +31,23 @@ import type { Scan, ScanData, ViewMode } from './types';
 
 import { checkSession, logout, UNAUTHORIZED_EVENT } from './api';
 import { AuthPage } from './components/AuthPage';
-import { CertificatePanel } from './components/CertificatePanel';
 import { ChecklistPage } from './components/ChecklistPage';
 import { CodeView } from './components/CodeView';
 import { FindingsView } from './components/FindingsView';
-import { OverallStats } from './components/OverallStats';
 import { PathCard } from './components/PathCard';
-import { RobotsTxtPanel } from './components/RobotsTxtPanel';
 import { ScanForm } from './components/ScanForm';
+import { SiteOverview } from './components/SiteOverview';
 import { SkippedPagesPanel } from './components/SkippedPagesPanel';
 import { useScan } from './hooks/useScan';
+import { plural } from './utils/plural';
 import { scanIdFromPath } from './utils/scanResults';
+import {
+  PAGE_STATUS_ORDER,
+  pageStatus,
+  type SiteIssueSummary,
+  summarizeSite,
+  summarizeSites,
+} from './utils/severity';
 import { VerdictContext } from './utils/verdicts';
 
 type AuthState = 'checking' | 'signed-in' | 'signed-out';
@@ -68,6 +78,14 @@ const SCAN_OUTCOMES: Record<
   },
 };
 
+type PageSort = 'path' | 'scan' | 'severity';
+
+const PAGE_SORTS: { label: string; value: PageSort }[] = [
+  { label: 'Most severe first', value: 'severity' },
+  { label: 'Scan order', value: 'scan' },
+  { label: 'Path A–Z', value: 'path' },
+];
+
 function hasSkipped(scanData: ScanData) {
   return scanData.skipped.length > 0 || (scanData.pagesNotVisited ?? 0) > 0;
 }
@@ -89,6 +107,10 @@ function App() {
     verdicts,
   } = useScan();
   const [viewMode, setViewMode] = useState<ViewMode>('findings');
+  // The site overview is shown in place of the selected page.
+  const [showOverview, setShowOverview] = useState(false);
+  const [pageSort, setPageSort] = useState<PageSort>('severity');
+  const [hideClean, setHideClean] = useState(false);
   const [page, setPage] = useState<Page>('scan');
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [username, setUsername] = useState<null | string>(null);
@@ -116,6 +138,7 @@ function App() {
     const onPopState = () => {
       const id = scanIdFromPath(window.location.pathname);
       setPage('scan');
+      if (id !== scanId) setShowOverview(false);
       if (id === null) reset();
       else if (id !== scanId) void openScan(id);
     };
@@ -132,6 +155,7 @@ function App() {
   const handleOpenScan = (id: number) => {
     setPage('scan');
     setViewMode('findings');
+    setShowOverview(false);
     void openScan(id);
   };
 
@@ -141,6 +165,7 @@ function App() {
     reset();
     setPage('scan');
     setViewMode('findings');
+    setShowOverview(false);
     setUsername(null);
     setAuthState('signed-out');
   }, [reset]);
@@ -240,7 +265,10 @@ function App() {
     <Button
       fullWidth={fullWidth}
       leftSection={stoppable ? <IconPlayerStop size={16} /> : <IconSearch size={16} />}
-      onClick={reset}
+      onClick={() => {
+        setShowOverview(false);
+        reset();
+      }}
       variant="light"
     >
       {stoppable ? 'Stop scan' : 'New Scan'}
@@ -282,8 +310,28 @@ function App() {
     );
   }
 
-  const selectedSite = scanData.sites.find((site) => site.path === selectedPath);
+  const selectedSite = showOverview
+    ? undefined
+    : scanData.sites.find((site) => site.path === selectedPath);
   const outcome = scanInfo?.status ? SCAN_OUTCOMES[scanInfo.status] : null;
+
+  const pages = scanData.sites.map((site) => ({ site, summary: summarizeSite(site, verdicts) }));
+  const statusRank = (summary: SiteIssueSummary) => PAGE_STATUS_ORDER.indexOf(pageStatus(summary));
+  const listedPages = pages
+    .filter(({ summary }) => !hideClean || pageStatus(summary) !== 'clean')
+    .sort((a, b) =>
+      pageSort === 'severity'
+        ? statusRank(a.summary) - statusRank(b.summary) || b.summary.total - a.summary.total
+        : pageSort === 'path'
+          ? a.site.path.localeCompare(b.site.path)
+          : 0,
+    );
+  const scanTotal = summarizeSites(scanData.sites, verdicts);
+
+  const selectPage = (path: string) => {
+    setShowOverview(false);
+    setSelectedPath(path);
+  };
 
   if (!loading && scanData.sites.length === 0) {
     return shell(
@@ -338,6 +386,45 @@ function App() {
 
           <ScrollArea className="navbar-scroll">
             <Stack gap="xs" p="sm">
+              <Card
+                className={`path-card overview-card ${showOverview ? 'selected' : ''}`}
+                onClick={() => setShowOverview(true)}
+                padding="sm"
+                radius="md"
+                style={{ cursor: 'pointer' }}
+              >
+                <Group gap="xs" wrap="nowrap">
+                  <IconLayoutDashboard size={14} style={{ flexShrink: 0 }} />
+                  <Text fw={600} size="sm">
+                    Site overview
+                  </Text>
+                </Group>
+                <Text c="dimmed" size="xs">
+                  {plural(scanTotal.total, 'issue')} across {plural(scanData.sites.length, 'page')}
+                  {hasSkipped(scanData) ? ', some not scanned' : ''}
+                </Text>
+              </Card>
+
+              {scanData.sites.length > 0 && (
+                <Group gap="xs" justify="space-between" wrap="nowrap">
+                  <Select
+                    allowDeselect={false}
+                    aria-label="Sort pages"
+                    data={PAGE_SORTS}
+                    onChange={(v) => setPageSort((v as PageSort) ?? 'severity')}
+                    size="xs"
+                    value={pageSort}
+                    w={150}
+                  />
+                  <Switch
+                    checked={hideClean}
+                    label="Hide clean"
+                    onChange={(e) => setHideClean(e.currentTarget.checked)}
+                    size="xs"
+                  />
+                </Group>
+              )}
+
               {scanData.sites.length === 0 && (
                 <Group gap="xs" justify="center" py="md">
                   <Loader size="xs" />
@@ -346,58 +433,39 @@ function App() {
                   </Text>
                 </Group>
               )}
-              {scanData.sites.map((site) => (
+              {scanData.sites.length > 0 && listedPages.length === 0 && (
+                <Text c="dimmed" py="md" size="sm" ta="center">
+                  Nothing was found on any page.
+                </Text>
+              )}
+              {listedPages.map(({ site, summary }) => (
                 <PathCard
-                  isSelected={selectedPath === site.path}
+                  isSelected={!showOverview && selectedPath === site.path}
                   key={site.path}
-                  onClick={() => setSelectedPath(site.path)}
+                  onClick={() => selectPage(site.path)}
                   site={site}
+                  summary={summary}
                 />
               ))}
             </Stack>
           </ScrollArea>
 
           <div className="navbar-footer">
-            {hasSkipped(scanData) && (
-              <>
-                <Divider />
-                <div className="navbar-footer-section">
-                  <SkippedPagesPanel
-                    pagesNotVisited={scanData.pagesNotVisited}
-                    skipped={scanData.skipped}
-                  />
-                </div>
-              </>
-            )}
-            {scanData.certificate && (
-              <>
-                <Divider />
-                <div className="navbar-footer-section">
-                  <CertificatePanel certificate={scanData.certificate} />
-                </div>
-              </>
-            )}
-            {scanData.robots_txt && (
-              <>
-                <Divider />
-                <div className="navbar-footer-section">
-                  <RobotsTxtPanel robotsTxt={scanData.robots_txt} />
-                </div>
-              </>
-            )}
-            <Divider />
-            <div className="navbar-footer-section">
-              <Text fw={600} mb="xs" size="sm">
-                Overall Statistics
-              </Text>
-              <OverallStats scanData={scanData} />
-            </div>
             <Divider />
             <div className="navbar-footer-section">{resetButton(true)}</div>
           </div>
         </nav>
 
-        {selectedSite ? (
+        {showOverview ? (
+          <main className="app-main">
+            <SiteOverview
+              onSelectPage={selectPage}
+              running={loading}
+              scanData={scanData}
+              url={lastOptions?.url}
+            />
+          </main>
+        ) : selectedSite ? (
           <main className="app-main">
             <Group className="content-header" justify="space-between" mb="md">
               <Title order={4}>{selectedPath}</Title>

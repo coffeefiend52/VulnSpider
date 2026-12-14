@@ -51,11 +51,3 @@ export interface ScanData {
 }
 
 export type ViewMode = 'code' | 'findings';
-
-export type FindingTabKey =
-  | 'all'
-  | 'comments'
-  | 'forms'
-  | 'scripts'
-  | 'secrets'
-  | 'vulnerabilities';

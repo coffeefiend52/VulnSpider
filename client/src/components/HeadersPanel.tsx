@@ -29,7 +29,7 @@ export function HeadersPanel({ findings }: HeadersPanelProps) {
   );
 }
 
-function HeaderCard({ finding }: { finding: HeaderFinding }) {
+export function HeaderCard({ finding }: { finding: HeaderFinding }) {
   const verdict = useVerdict(finding.fingerprint);
   return (
     <Paper

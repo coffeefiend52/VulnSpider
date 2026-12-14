@@ -1,35 +1,22 @@
 import { Badge, Card, Group, Text } from '@mantine/core';
 import { IconFileText } from '@tabler/icons-react';
-import { useContext } from 'react';
 
 import type { Site } from '../types';
 
 import { plural } from '../utils/plural';
-import { summarizeSite } from '../utils/severity';
-import { VerdictContext } from '../utils/verdicts';
+import { pageStatus, SEVERITY_COLORS, type SiteIssueSummary } from '../utils/severity';
 
 interface PathCardProps {
   isSelected: boolean;
   onClick: () => void;
   site: Site;
+  summary: SiteIssueSummary;
 }
 
-const SEVERITY_COLOR = {
-  critical: 'red',
-  high: 'orange',
-  low: 'teal',
-  medium: 'yellow',
-} as const;
-
-export function PathCard({ isSelected, onClick, site }: PathCardProps) {
-  const summary = summarizeSite(site, useContext(VerdictContext));
-  // Only a page with nothing at all to look at is shown as clean: rule hits
-  // and code the model couldn't analyse still need a person to check them.
-  const border = summary.worst ?? (summary.ruleHits > 0 || summary.errors > 0 ? 'review' : 'clean');
-
+export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) {
   return (
     <Card
-      className={`path-card ${isSelected ? 'selected' : ''} severity-border-${border}`}
+      className={`path-card ${isSelected ? 'selected' : ''} severity-border-${pageStatus(summary)}`}
       onClick={onClick}
       padding="sm"
       radius="md"
@@ -55,7 +42,7 @@ export function PathCard({ isSelected, onClick, site }: PathCardProps) {
         </Text>
       )}
       {summary.worst && (
-        <Badge color={SEVERITY_COLOR[summary.worst]} mt={4} size="xs" variant="light">
+        <Badge color={SEVERITY_COLORS[summary.worst]} mt={4} size="xs" variant="light">
           {summary.worst.toUpperCase()}
         </Badge>
       )}
