@@ -162,7 +162,7 @@ class TestReopeningAScan:
 
     def test_after_returns_only_what_came_later(self, client, monkeypatch):
         _fake_crawl(monkeypatch, {"page": _valid_page(), "type": "page"}, DONE)
-        (started, *_) = _sse_events(client.post("/crawl", json={"url": BASE}))
+        started, *_ = _sse_events(client.post("/crawl", json={"url": BASE}))
 
         first = client.get(f"/scans/{started['scan_id']}").get_json()
         again = client.get(
@@ -177,7 +177,7 @@ class TestReopeningAScan:
 
     def test_another_users_scan_is_404(self, client, monkeypatch):
         _fake_crawl(monkeypatch, DONE)
-        (started, _) = _sse_events(client.post("/crawl", json={"url": BASE}))
+        started, _ = _sse_events(client.post("/crawl", json={"url": BASE}))
 
         other = app_module.app.test_client()
         other.post(

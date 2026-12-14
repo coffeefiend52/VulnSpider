@@ -256,9 +256,7 @@ Insecure patterns:
 - localStorage/sessionStorage storing sensitive-looking keys
 - Hardcoded IPs, internal hostnames, or non-HTTPS URLs"""
 
-_HTML_CHECKLIST = (
-    _JS_CHECKLIST
-    + """
+_HTML_CHECKLIST = _JS_CHECKLIST + """
 - Commented-out credentials, internal details or debug code in HTML comments
 
 Form issues:
@@ -266,7 +264,6 @@ Form issues:
 
 Package issues:
 - References to known outdated or vulnerable library versions"""
-)
 
 # Issues prefilter_rules.py already reports on every scan. The model isn't
 # asked for them: on a CPU each finding it writes costs seconds, and these
@@ -275,14 +272,11 @@ _JS_RULE_COVERED = """- use of var instead of let/const
 - eval(), new Function(), or setTimeout/setInterval given a string
 - document.createElement("script")"""
 
-_HTML_RULE_COVERED = (
-    _JS_RULE_COVERED
-    + """
+_HTML_RULE_COVERED = _JS_RULE_COVERED + """
 - target="_blank" links without rel="noopener"
 - javascript: hrefs
 - external scripts without Subresource Integrity, or loaded over http://
 - password fields' autocomplete or type, and forms whose action is http://"""
-)
 
 _CONTENT_PROMPTS = {
     "html": (
