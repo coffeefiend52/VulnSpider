@@ -9,7 +9,7 @@ from langchain_ollama import OllamaLLM
 
 from analysis.anchoring import SourceIndex, anchor_finding
 from analysis.model_input import condense
-from analysis.sink_check import drop_unsupported_sink_claims
+from analysis.sink_check import drop_unsupported_claims
 
 logger = logging.getLogger(__name__)
 
@@ -223,18 +223,25 @@ _HTML_TYPE_DEFINITIONS = """Type definitions:
 # Shared by both content types; the HTML checklist extends it.
 _JS_CHECKLIST = """Vulnerability checklist — flag ANY of the following when found:
 
-DOM XSS sinks, when the value written to them is not a fixed literal:
+DOM XSS sinks in JavaScript code, when the value written to them is not a
+fixed literal:
 - innerHTML, outerHTML, insertAdjacentHTML assignments
 - document.write() or document.writeln()
 - element.setAttribute() with event handler attribute names
-- location.href, location.replace(), location.assign() set to a non-literal value
-- window.open() with a non-literal URL
+- JavaScript assigning location.href, or calling location.replace() or
+  location.assign(), with a value that can vary
+- JavaScript calling window.open() with a URL that can vary
 
 Only flag a sink when its value can vary: it includes a variable, function
 call, concatenation, or a template literal ${...} expression. Do NOT flag a
 sink whose value is a fixed string or a template literal with no ${...}, such
 as el.innerHTML = `<div class="alert">Saved</div>`: fixed markup can't carry
 attacker input, even inside a fetch or event callback.
+
+These sinks exist only in JavaScript. A link written into the HTML with a
+fixed URL, such as <a href="https://example.com/">, is not a sink and not an
+open redirect, even when it points to another site or opens a new tab: do
+NOT report it.
 
 Severity for a sink:
 - "high" when the value comes from something an attacker can control:
@@ -348,15 +355,15 @@ Return only the JSON report for the content between the markers ending in {marke
 
 
 def _anchor_and_check(finding: dict, index: SourceIndex) -> dict | None:
-    """Anchor *finding* to its real lines, then drop any markup-sink claims
-    those lines don't support (see sink_check). None if nothing is left. A
-    finding that can't be located is kept as is: there's nothing to check it
-    against."""
+    """Anchor *finding* to its real lines, then drop any markup-sink or
+    redirect claims those lines don't support (see sink_check). None if
+    nothing is left. A finding that can't be located is kept as is: there's
+    nothing to check it against."""
     span = index.find(finding["content"])
     anchored = anchor_finding(finding, index)
     if span is None:
         return anchored
-    return drop_unsupported_sink_claims(anchored, index.text(*span))
+    return drop_unsupported_claims(anchored, index.text(*span))
 
 
 def scan_code_for_vulnerabilities(
