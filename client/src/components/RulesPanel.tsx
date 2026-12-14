@@ -1,11 +1,10 @@
-import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+import { Badge, Code, Stack, Text } from '@mantine/core';
 
 import type { PrefilterCandidate } from '../types';
 
 import { sortBySeverity } from '../utils/severity';
-import { dismissedClass, useVerdict } from '../utils/verdicts';
-import { SeverityBadge } from './SeverityBadge';
-import { VerdictBadge } from './Verdict';
+import { EmptyState } from './EmptyState';
+import { IssueCard } from './IssueCard';
 
 interface RulesPanelProps {
   candidates: PrefilterCandidate[];
@@ -13,11 +12,7 @@ interface RulesPanelProps {
 
 export function RulesPanel({ candidates }: RulesPanelProps) {
   if (candidates.length === 0) {
-    return (
-      <Text c="dimmed" mt="xl" ta="center">
-        ✅ No pre-filter rules matched
-      </Text>
-    );
+    return <EmptyState>No pre-filter rules matched</EmptyState>;
   }
 
   const sorted = sortBySeverity(candidates, (c) => c.severity);
@@ -29,47 +24,24 @@ export function RulesPanel({ candidates }: RulesPanelProps) {
         before acting on it.
       </Text>
       {sorted.map((candidate, idx) => (
-        <RuleHit
-          candidate={candidate}
+        <IssueCard
+          description={candidate.description}
+          descriptionLabel="Why flagged"
+          fingerprint={candidate.fingerprint}
           key={`${candidate.rule_id}-${candidate.source}-${candidate.line}-${idx}`}
-        />
+          labels={
+            <Badge color="gray" size="xs" variant="light">
+              Rule hit
+            </Badge>
+          }
+          meta={`${candidate.source}, line ${candidate.line} · ${candidate.kind}`}
+          recommendation={candidate.recommendation}
+          severity={candidate.severity}
+          title={candidate.rule_id}
+        >
+          <Code block>{candidate.snippet}</Code>
+        </IssueCard>
       ))}
     </Stack>
-  );
-}
-
-function RuleHit({ candidate }: { candidate: PrefilterCandidate }) {
-  const verdict = useVerdict(candidate.fingerprint);
-  return (
-    <Paper
-      className={`vuln-paper vuln-${candidate.severity} ${dismissedClass(verdict)}`.trim()}
-      p="sm"
-      radius="sm"
-    >
-      <Group gap="xs" justify="space-between" mb={4}>
-        <Group gap="xs">
-          <Text fw={600} size="sm">
-            {candidate.rule_id}
-          </Text>
-          <Badge color="gray" size="xs" variant="light">
-            Rule hit
-          </Badge>
-          <VerdictBadge fingerprint={candidate.fingerprint} />
-        </Group>
-        <SeverityBadge severity={candidate.severity} />
-      </Group>
-      <Text c="dimmed" mb={4} size="xs">
-        {candidate.source}, line {candidate.line} · {candidate.kind}
-      </Text>
-      <Code block mb={4}>
-        {candidate.snippet}
-      </Code>
-      <Text size="sm">
-        <strong>Why flagged:</strong> {candidate.description}
-      </Text>
-      <Text size="sm">
-        <strong>Recommendation:</strong> {candidate.recommendation}
-      </Text>
-    </Paper>
   );
 }

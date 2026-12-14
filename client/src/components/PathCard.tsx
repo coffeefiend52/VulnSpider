@@ -1,5 +1,5 @@
 import { Badge, Card, Group, Text } from '@mantine/core';
-import { IconFileText } from '@tabler/icons-react';
+import { IconAlertTriangle, IconFileText } from '@tabler/icons-react';
 
 import type { Site } from '../types';
 
@@ -16,11 +16,10 @@ interface PathCardProps {
 export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) {
   return (
     <Card
-      className={`path-card ${isSelected ? 'selected' : ''} severity-border-${pageStatus(summary)}`}
+      className={`path-card accent accent-${pageStatus(summary)} ${isSelected ? 'selected' : ''}`}
       onClick={onClick}
       padding="sm"
       radius="md"
-      style={{ cursor: 'pointer' }}
     >
       <Group gap="xs" mb={4} wrap="nowrap">
         <IconFileText size={14} style={{ flexShrink: 0 }} />
@@ -37,9 +36,12 @@ export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) 
         </Text>
       )}
       {summary.errors > 0 && (
-        <Text c="yellow.5" size="xs">
-          ⚠ {plural(summary.errors, 'analysis error')}
-        </Text>
+        <Group c="yellow.5" gap={4} wrap="nowrap">
+          <IconAlertTriangle aria-hidden size={12} style={{ flexShrink: 0 }} />
+          <Text inherit size="xs">
+            {plural(summary.errors, 'analysis error')}
+          </Text>
+        </Group>
       )}
       {summary.worst && (
         <Badge color={SEVERITY_COLORS[summary.worst]} mt={4} size="xs" variant="light">

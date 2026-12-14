@@ -1,11 +1,10 @@
-import { Badge, Code, Group, Paper, Stack, Text } from '@mantine/core';
+import { Badge, Code, Stack } from '@mantine/core';
 
 import type { HeaderFinding } from '../types';
 
 import { sortBySeverity } from '../utils/severity';
-import { dismissedClass, useVerdict } from '../utils/verdicts';
-import { SeverityBadge } from './SeverityBadge';
-import { VerdictBadge } from './Verdict';
+import { EmptyState } from './EmptyState';
+import { IssueCard } from './IssueCard';
 
 interface HeadersPanelProps {
   findings: HeaderFinding[];
@@ -13,11 +12,7 @@ interface HeadersPanelProps {
 
 export function HeadersPanel({ findings }: HeadersPanelProps) {
   if (findings.length === 0) {
-    return (
-      <Text c="dimmed" mt="xl" ta="center">
-        ✅ All security headers are present and correctly configured
-      </Text>
-    );
+    return <EmptyState>All security headers are present and correctly configured</EmptyState>;
   }
 
   return (
@@ -30,36 +25,25 @@ export function HeadersPanel({ findings }: HeadersPanelProps) {
 }
 
 export function HeaderCard({ finding }: { finding: HeaderFinding }) {
-  const verdict = useVerdict(finding.fingerprint);
   return (
-    <Paper
-      className={`vuln-paper vuln-${finding.severity} ${dismissedClass(verdict)}`.trim()}
-      p="sm"
-      radius="sm"
-    >
-      <Group gap="xs" justify="space-between" mb={4}>
-        <Group gap="xs">
-          <Text fw={600} size="sm">
-            {finding.header}
-          </Text>
-          <Badge color={finding.present ? 'blue' : 'gray'} size="xs" variant="light">
-            {finding.present ? 'Present' : 'Missing'}
-          </Badge>
-          <VerdictBadge fingerprint={finding.fingerprint} />
-        </Group>
-        <SeverityBadge severity={finding.severity} />
-      </Group>
-      {finding.value && (
-        <Text c="dimmed" mb={4} size="xs">
-          Value: <Code>{finding.value}</Code>
-        </Text>
-      )}
-      <Text size="sm">
-        <strong>Issue:</strong> {finding.description}
-      </Text>
-      <Text size="sm">
-        <strong>Recommendation:</strong> {finding.recommendation}
-      </Text>
-    </Paper>
+    <IssueCard
+      description={finding.description}
+      fingerprint={finding.fingerprint}
+      labels={
+        <Badge color={finding.present ? 'blue' : 'gray'} size="xs" variant="light">
+          {finding.present ? 'Present' : 'Missing'}
+        </Badge>
+      }
+      meta={
+        finding.value && (
+          <>
+            Value: <Code>{finding.value}</Code>
+          </>
+        )
+      }
+      recommendation={finding.recommendation}
+      severity={finding.severity}
+      title={finding.header}
+    />
   );
 }

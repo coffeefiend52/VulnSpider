@@ -78,8 +78,8 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
   };
 
   return (
-    <div className="scan-form-wrapper">
-      <Paper className="scan-form-card" p="xl" radius="md">
+    <div className="form-page">
+      <Paper className="form-card" p="xl" radius="md">
         <Stack gap="md">
           <div>
             <Title mb={4} order={3}>

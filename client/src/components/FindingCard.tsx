@@ -1,8 +1,8 @@
 import { Accordion, Badge, Group, Stack, Text } from '@mantine/core';
 
-import type { CodeFinding } from '../types';
+import type { CodeFinding, FindingType } from '../types';
 
-import { getTypeIcon } from '../utils/findingIcons';
+import { FindingTypeIcon } from '../utils/findingIcons';
 import { formatLines } from '../utils/lineRanges';
 import { sortBySeverity } from '../utils/severity';
 import { dismissedClass, useVerdict } from '../utils/verdicts';
@@ -16,6 +16,16 @@ interface FindingCardProps {
   value: string;
 }
 
+/** The kind of code a finding is in, with its icon. */
+function TypeLabel({ type }: { type: FindingType }) {
+  return (
+    <Group component="span" gap={4} wrap="nowrap">
+      <FindingTypeIcon aria-hidden size={14} style={{ flexShrink: 0 }} type={type} />
+      {type}
+    </Group>
+  );
+}
+
 export function FindingCard({ finding, value }: FindingCardProps) {
   const verdict = useVerdict(finding.fingerprint);
   const [top, ...others] = sortBySeverity(finding.vulnerabilities, (v) => v.severity);
@@ -27,7 +37,9 @@ export function FindingCard({ finding, value }: FindingCardProps) {
 
   return (
     <Accordion.Item
-      className={[top ? 'has-vuln' : '', dismissedClass(verdict)].join(' ').trim()}
+      className={['accent', `accent-${top?.severity ?? 'clean'}`, dismissedClass(verdict)]
+        .join(' ')
+        .trim()}
       value={value}
     >
       <Accordion.Control>
@@ -36,13 +48,19 @@ export function FindingCard({ finding, value }: FindingCardProps) {
           <Group gap="xs" wrap="nowrap">
             {top && <SeverityBadge severity={top.severity} />}
             <Text fw={600} lineClamp={1} size="sm">
-              {top ? top.description : `${getTypeIcon(finding.type)} ${finding.type}`}
+              {top ? top.description : <TypeLabel type={finding.type} />}
             </Text>
           </Group>
           <Group gap="xs">
-            <Text c="dimmed" size="xs">
-              {top ? `${getTypeIcon(finding.type)} ${finding.type} · ` : ''}
-              {location}
+            <Text c="dimmed" component="div" size="xs">
+              <Group gap={4} wrap="nowrap">
+                {top && (
+                  <>
+                    <TypeLabel type={finding.type} /> ·
+                  </>
+                )}
+                {location}
+              </Group>
             </Text>
             {others.length > 0 && (
               <Badge color="gray" size="xs" variant="light">

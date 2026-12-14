@@ -62,8 +62,8 @@ export function AuthPage({ onSignedIn }: AuthPageProps) {
   };
 
   return (
-    <div className="scan-form-wrapper">
-      <Paper className="scan-form-card" p="xl" radius="md">
+    <div className="form-page">
+      <Paper className="form-card" p="xl" radius="md">
         <form onSubmit={handleSubmit}>
           <Stack gap="md">
             <div>

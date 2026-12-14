@@ -71,7 +71,10 @@ describe('FindingsView', () => {
     renderView({ ...SITE, code_analysis_errors: [{ message: 'timeout', source: 'app.js' }] });
 
     expect(screen.getByText(/No issues found in what was analysed/)).toBeTruthy();
-    expect(screen.queryByText('✅ No issues found')).toBeNull();
+    // Only the summary strip, beside its analysis-error count; the list itself is hedged.
+    const unhedged = screen.getAllByText('No issues found');
+    expect(unhedged).toHaveLength(1);
+    expect(screen.getByRole('group', { name: 'Issue summary' }).contains(unhedged[0])).toBe(true);
   });
 
   it('points to rule hits, which it leaves out of the issues', () => {
@@ -104,7 +107,7 @@ describe('FindingsView', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Code/ }));
     expect(screen.getAllByText(/comment|form/).length).toBeGreaterThanOrEqual(2);
     fireEvent.click(screen.getByText('Forms (1)'));
-    expect(screen.queryByText(/💬 comment/)).toBeNull();
-    expect(screen.getByText(/📝 form/)).toBeTruthy();
+    expect(screen.queryByText('comment')).toBeNull();
+    expect(screen.getByText('form')).toBeTruthy();
   });
 });

@@ -387,11 +387,10 @@ function App() {
           <ScrollArea className="navbar-scroll">
             <Stack gap="xs" p="sm">
               <Card
-                className={`path-card overview-card ${showOverview ? 'selected' : ''}`}
+                className={`path-card accent accent-brand ${showOverview ? 'selected' : ''}`}
                 onClick={() => setShowOverview(true)}
                 padding="sm"
                 radius="md"
-                style={{ cursor: 'pointer' }}
               >
                 <Group gap="xs" wrap="nowrap">
                   <IconLayoutDashboard size={14} style={{ flexShrink: 0 }} />

@@ -1,3 +1,29 @@
+/* Colours. Severity accents use the same Mantine colours as the severity
+   badges (utils/severity.ts SEVERITY_COLORS), so a border and its badge match. */
+:root {
+  --surface-page: #1a1a1a;
+  --surface-card: #252525;
+  --border: #3a3a3a;
+  --border-strong: #555555;
+  --text-code: var(--mantine-color-forest-1);
+  --text-line-number: #64748b;
+
+  --brand-darkest: var(--mantine-color-forest-9);
+  --brand-dark: var(--mantine-color-forest-8);
+  --brand-border: var(--mantine-color-forest-7);
+  --brand: var(--mantine-color-forest-6);
+  --brand-light: var(--mantine-color-forest-3);
+
+  --severity-critical: var(--mantine-color-red-filled);
+  --severity-high: var(--mantine-color-orange-filled);
+  --severity-medium: var(--mantine-color-yellow-filled);
+  --severity-low: var(--mantine-color-teal-filled);
+  --severity-info: var(--mantine-color-gray-filled);
+  /* Page statuses that aren't severities (utils/severity.ts pageStatus). */
+  --severity-review: var(--mantine-color-gray-6);
+  --severity-clean: var(--border);
+}
+
 /* Layout */
 .app {
   display: flex;
@@ -12,8 +38,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #051f20 0%, #163832 50%, #235347 100%);
-  border-bottom: 1px solid #163832;
+  background: linear-gradient(
+    135deg,
+    var(--brand-darkest) 0%,
+    var(--brand-border) 50%,
+    var(--brand) 100%
+  );
+  border-bottom: 1px solid var(--brand-border);
 }
 
 /* Sits between the header and the content while a scan runs. */
@@ -33,13 +64,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #0b2b26;
-  border-right: 1px solid #163832;
+  background: var(--brand-dark);
+  border-right: 1px solid var(--brand-border);
 }
 
 .navbar-title {
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid #163832;
+  border-bottom: 1px solid var(--brand-border);
   flex-shrink: 0;
 }
 
@@ -60,7 +91,7 @@
   flex: 1;
   overflow-y: auto;
   padding: 1.5rem;
-  background: #1a1a1a;
+  background: var(--surface-page);
 }
 
 .app-main--centered {
@@ -69,61 +100,64 @@
   justify-content: center;
 }
 
-/* Path card */
+/* Severity accent colours, for the .accent edge (end of file). */
+.accent-critical {
+  --accent-color: var(--severity-critical);
+}
+.accent-high {
+  --accent-color: var(--severity-high);
+}
+.accent-medium {
+  --accent-color: var(--severity-medium);
+}
+.accent-low {
+  --accent-color: var(--severity-low);
+}
+.accent-info {
+  --accent-color: var(--severity-info);
+}
+.accent-review {
+  --accent-color: var(--severity-review);
+}
+.accent-clean {
+  --accent-color: var(--severity-clean);
+}
+.accent-brand {
+  --accent-color: var(--brand-light);
+}
+
+/* Page list cards */
 .path-card {
-  background: #1a1a1a !important;
-  border: 2px solid #3a3a3a !important;
-  transition: all 0.2s ease;
+  background: var(--surface-page);
+  border: 2px solid var(--border);
+  border-left-width: 4px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .path-card:hover {
-  border-color: #235347 !important;
-  box-shadow: 0 4px 12px rgba(142, 182, 155, 0.2) !important;
+  border-color: var(--brand);
+  box-shadow: 0 4px 12px rgb(from var(--brand-light) r g b / 0.2);
 }
 
 .path-card.selected {
-  border-color: #235347 !important;
-  background: #0b2b26 !important;
-}
-
-.severity-border-critical {
-  border-left: 4px solid #ef4444 !important;
-}
-.severity-border-high {
-  border-left: 4px solid #f97316 !important;
-}
-.severity-border-medium {
-  border-left: 4px solid #f59e0b !important;
-}
-.severity-border-low {
-  border-left: 4px solid #20c997 !important;
-}
-/* Nothing confirmed, but rule hits or analysis errors still to check. */
-.severity-border-review {
-  border-left: 4px solid #868e96 !important;
-}
-/* No accent colour, so nothing suggests "safe"; as wide as the others so
-   every card's text lines up. */
-.severity-border-clean {
-  border-left: 4px solid #3a3a3a !important;
-}
-
-/* The site overview entry, set apart from the pages below it. */
-.overview-card {
-  border-left: 4px solid #8eb69b !important;
+  border-color: var(--brand);
+  background: var(--brand-dark);
 }
 
 /* Pages listed on the site overview. */
 .overview-page {
-  background: #252525;
+  background: var(--surface-card);
   transition: border-color 0.2s ease;
 }
 .overview-page:hover {
-  border-color: #235347;
+  border-color: var(--brand);
 }
 
-/* Scan form */
-.scan-form-wrapper {
+/* A form alone on the page: sign-in and new scan. */
+.form-page {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -131,11 +165,16 @@
   padding: 2rem;
 }
 
-.scan-form-card {
+.form-card {
   width: 100%;
   max-width: 560px;
-  background: #0b2b26 !important;
-  border: 1px solid #163832 !important;
+  background: var(--brand-dark);
+  border: 1px solid var(--brand-border);
+}
+
+.checklist-page {
+  max-width: 960px;
+  margin: 0 auto;
 }
 
 /* Content header */
@@ -143,34 +182,18 @@
   margin-bottom: 1rem;
 }
 
-/* Findings accordion */
-.finding-accordion-item {
-  background: #252525 !important;
-  border: 1px solid #3a3a3a !important;
+/* Finding and issue cards */
+.finding-accordion-item,
+.issue-card {
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
 }
 
-.finding-accordion-item.has-vuln {
-  border-left: 3px solid #ef4444 !important;
-}
-
-/* Vulnerability paper */
-.vuln-paper {
-  background: #1a1a1a !important;
-}
-.vuln-critical {
-  border-left: 3px solid #ef4444 !important;
-}
-.vuln-high {
-  border-left: 3px solid #f97316 !important;
-}
-.vuln-medium {
-  border-left: 3px solid #f59e0b !important;
-}
-.vuln-low {
-  border-left: 3px solid #235347 !important;
-}
-.vuln-info {
-  border-left: 3px solid #555555 !important;
+/* Vulnerabilities inside a finding, set against the card they sit in. */
+.issue-card--nested {
+  background: var(--surface-page);
+  border-color: transparent;
 }
 
 /* Code view */
@@ -186,13 +209,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid #3a3a3a;
-  background: #252525;
+  border-right: 1px solid var(--border);
+  background: var(--surface-card);
 }
 
 .code-panel-header {
-  border-bottom: 1px solid #3a3a3a;
-  background: #1a1a1a;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-page);
   flex-shrink: 0;
 }
 
@@ -202,9 +225,9 @@
 }
 
 .code-display {
-  background: #1a1a1a;
+  background: var(--surface-page);
   padding: 1rem;
-  font-family: 'Courier New', monospace;
+  font-family: var(--mantine-font-family-monospace);
   font-size: 0.875rem;
   line-height: 1.5;
   margin: 0;
@@ -217,26 +240,26 @@
 }
 
 .code-line.has-finding {
-  background: rgba(245, 158, 11, 0.15);
+  background: rgb(from var(--severity-medium) r g b / 0.15);
   cursor: pointer;
-  border-left: 2px solid #f59e0b;
+  border-left: 2px solid var(--severity-medium);
 }
 
 .code-line.has-vuln {
-  background: rgba(239, 68, 68, 0.2);
-  border-left: 2px solid #ef4444;
+  background: rgb(from var(--severity-critical) r g b / 0.2);
+  border-left: 2px solid var(--severity-critical);
 }
 
 .code-line:hover.has-finding {
-  background: rgba(245, 158, 11, 0.25);
+  background: rgb(from var(--severity-medium) r g b / 0.25);
 }
 
 .code-line.selected {
-  outline: 1px solid #f59e0b;
+  outline: 1px solid var(--severity-medium);
 }
 
 .line-number {
-  color: #64748b;
+  color: var(--text-line-number);
   padding-right: 1.5rem;
   min-width: 3.5rem;
   text-align: right;
@@ -245,16 +268,16 @@
 }
 
 .line-content {
-  color: #daf1de;
+  color: var(--text-code);
   white-space: pre;
   flex: 1;
 }
 
 /* Syntax highlighting (highlight.js token classes), for the Code View and
-   finding snippets. */
+   finding snippets. A GitHub-dark-style palette, kept to code. */
 .highlighted-code {
-  background: #1a1a1a !important;
-  color: #daf1de;
+  background: var(--surface-page);
+  color: var(--text-code);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -305,7 +328,7 @@
 }
 
 .details-panel {
-  background: #252525;
+  background: var(--surface-card);
   padding: 1rem;
   overflow-y: auto;
 }
@@ -321,14 +344,14 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #1a1a1a;
+  background: var(--surface-page);
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a3a3a;
+  background: var(--border);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #555555;
+  background: var(--border-strong);
 }
 
 /* Responsive */
@@ -337,7 +360,7 @@
     grid-template-columns: 1fr;
   }
   .details-panel {
-    border-top: 1px solid #3a3a3a;
+    border-top: 1px solid var(--border);
     max-height: 400px;
   }
 }
@@ -345,4 +368,12 @@
 /* A finding already marked as a false positive on the checklist. */
 .is-dismissed {
   opacity: 0.55;
+}
+
+/* Severity accent: a coloured left edge on a card, by severity or page
+   status. Last in the file so it wins over the cards' own borders, including
+   a page card's hover and selected states. */
+.accent,
+.path-card.accent {
+  border-left: 4px solid var(--accent-color, var(--severity-clean));
 }

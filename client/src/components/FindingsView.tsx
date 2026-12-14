@@ -8,6 +8,7 @@ import { plural } from '../utils/plural';
 import { findingSeverity, sortBySeverity, summarizeSite } from '../utils/severity';
 import { VerdictContext } from '../utils/verdicts';
 import { CookieIssueCard, CookiesPanel } from './CookiesPanel';
+import { EmptyState } from './EmptyState';
 import { FindingCard } from './FindingCard';
 import { HeaderCard, HeadersPanel } from './HeadersPanel';
 import { IssueSummary } from './IssueSummary';
@@ -140,11 +141,11 @@ export function FindingsView({ site }: FindingsViewProps) {
 
         <Tabs.Panel value="issues">
           {issues.length === 0 ? (
-            <Text c="dimmed" mt="xl" ta="center">
+            <EmptyState kind={partlyAnalysed ? 'partial' : 'clear'}>
               {partlyAnalysed
                 ? 'No issues found in what was analysed. See the note above.'
-                : '✅ No issues found'}
-            </Text>
+                : 'No issues found'}
+            </EmptyState>
           ) : (
             <Stack gap="sm">
               {issues.map((issue) => (
@@ -164,11 +165,11 @@ export function FindingsView({ site }: FindingsViewProps) {
 
         <Tabs.Panel value="code">
           {findings.length === 0 ? (
-            <Text c="dimmed" mt="xl" ta="center">
+            <EmptyState kind={partlyAnalysed ? 'partial' : 'clear'}>
               {partlyAnalysed
                 ? 'The model reported nothing in the code it analysed. See the note above.'
                 : 'The model reported nothing in this page’s code.'}
-            </Text>
+            </EmptyState>
           ) : (
             <Stack gap="sm">
               {codeFilters.length > 1 && (

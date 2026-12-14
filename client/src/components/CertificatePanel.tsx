@@ -1,4 +1,5 @@
 import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
+import { IconAlertTriangle } from '@tabler/icons-react';
 
 import type { ScanData } from '../types';
 
@@ -106,9 +107,16 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
                 <Row label="Expires" value={new Date(report.expires_at).toLocaleDateString()} />
               )}
               {issues.map((issue, i) => (
-                <Text c="yellow.5" key={i} size="xs">
-                  ⚠ {issue}
-                </Text>
+                <Group align="flex-start" c="yellow.5" gap={4} key={i} wrap="nowrap">
+                  <IconAlertTriangle
+                    aria-hidden
+                    size={12}
+                    style={{ flexShrink: 0, marginTop: 3 }}
+                  />
+                  <Text inherit size="xs">
+                    {issue}
+                  </Text>
+                </Group>
               ))}
             </Stack>
           )}
