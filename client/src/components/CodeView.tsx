@@ -9,6 +9,13 @@ import { plural } from '../utils/plural';
 import { HighlightedCode, HighlightedLine } from './HighlightedCode';
 import { VulnerabilityList } from './VulnerabilityList';
 
+/** Height of one source row in px; .code-line in App.css matches it. */
+const ROW_HEIGHT = 24;
+/** Space above and below the source in px, as .code-display has none of its own. */
+const CODE_PADDING = 16;
+/** Rows rendered beyond each edge of the view, so fast scrolling doesn't show gaps. */
+const OVERSCAN = 40;
+
 interface CodeViewProps {
   site: Site;
 }
@@ -25,7 +32,9 @@ function findingLines(finding: CodeFinding): number[] {
 
 export function CodeView({ site }: CodeViewProps) {
   const [selectedLine, setSelectedLine] = useState<null | number>(null);
-  const lineRefs = useRef(new Map<number, HTMLDivElement>());
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(0);
 
   // Highlighted as a whole, so multi-line comments and <script> blocks are
   // coloured correctly, then shown line by line.
@@ -58,10 +67,48 @@ export function CodeView({ site }: CodeViewProps) {
   );
   const position = selectedLine === null ? -1 : findingLineNumbers.indexOf(selectedLine);
 
+  // Only the rows in view (and OVERSCAN either side) are rendered, so a page
+  // of tens of thousands of lines scrolls as easily as a short one. Rows
+  // never wrap, so each is ROW_HEIGHT and positions are simple arithmetic.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const measure = () => setViewportHeight(viewport.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
+
+  const firstRow = Math.max(0, Math.floor((scrollTop - CODE_PADDING) / ROW_HEIGHT) - OVERSCAN);
+  const lastRow = Math.min(
+    lines.length,
+    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
+  );
+
+  // Keeps the horizontal scroll range steady as rows of different widths
+  // come and go.
+  const longestLine = useMemo(
+    () =>
+      lines.reduce(
+        (longest, segments) =>
+          Math.max(
+            longest,
+            segments.reduce((sum, s) => sum + s.text.length, 0),
+          ),
+        0,
+      ),
+    [lines],
+  );
+
   useEffect(() => {
     if (selectedLine === null) return;
-    // Not in jsdom.
-    lineRefs.current.get(selectedLine)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    // The row may not be rendered, so scroll to where it would be.
+    const viewport = viewportRef.current;
+    viewport?.scrollTo?.({
+      behavior: 'smooth',
+      top: CODE_PADDING + (selectedLine - 1) * ROW_HEIGHT - viewport.clientHeight / 2,
+    });
   }, [selectedLine]);
 
   const step = (by: -1 | 1) => {
@@ -130,9 +177,21 @@ export function CodeView({ site }: CodeViewProps) {
           </Group>
         </Group>
         <div className="code-body">
-          <ScrollArea className="code-scroll">
-            <pre className="code-display">
-              {lines.map((segments, idx) => {
+          <ScrollArea
+            className="code-scroll"
+            onScrollPositionChange={({ y }) => setScrollTop(y)}
+            viewportRef={viewportRef}
+          >
+            <pre
+              className="code-display"
+              style={{
+                minWidth: `calc(${longestLine}ch + 6rem)`,
+                paddingBottom: CODE_PADDING + (lines.length - lastRow) * ROW_HEIGHT,
+                paddingTop: CODE_PADDING + firstRow * ROW_HEIGHT,
+              }}
+            >
+              {lines.slice(firstRow, lastRow).map((segments, offset) => {
+                const idx = firstRow + offset;
                 const lineNum = idx + 1;
                 const findings = lineToFindings.get(lineNum);
                 const classes = ['code-line'];
@@ -143,10 +202,6 @@ export function CodeView({ site }: CodeViewProps) {
                   <div
                     className={classes.join(' ')}
                     key={idx}
-                    ref={(el) => {
-                      if (el) lineRefs.current.set(lineNum, el);
-                      else lineRefs.current.delete(lineNum);
-                    }}
                     {...(findings && {
                       'aria-label': `Line ${lineNum}: ${plural(findings.length, 'finding')}`,
                       'aria-pressed': lineNum === selectedLine,

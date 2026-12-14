@@ -1,5 +1,7 @@
 import {
+  ActionIcon,
   Badge,
+  Burger,
   Button,
   Card,
   Divider,
@@ -18,6 +20,7 @@ import {
 import {
   IconCheckbox,
   IconCode,
+  IconExternalLink,
   IconFileText,
   IconLayoutDashboard,
   IconLogout,
@@ -150,6 +153,8 @@ function App() {
   const [showOverview, setShowOverview] = useState(false);
   const [pageSort, setPageSort] = useState<PageSort>('severity');
   const [hideClean, setHideClean] = useState(false);
+  // Narrow screens only: whether the page list is slid over the content.
+  const [navOpen, setNavOpen] = useState(false);
   const [page, setPage] = useState<Page>('scan');
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [username, setUsername] = useState<null | string>(null);
@@ -234,16 +239,36 @@ function App() {
     signOutLocally();
   };
 
+  // The scan results' page list is showing (or would be, on a narrow screen).
+  const hasNavbar =
+    authState === 'signed-in' &&
+    page === 'scan' &&
+    scanData !== null &&
+    (loading || scanData.sites.length > 0);
+
   const header = (
     <header className="app-header">
       <Group gap="xs" h="100%" justify="space-between" px="md" style={{ flex: 1 }} wrap="nowrap">
-        <Group gap="xs">
-          <IconShieldCheck size={24} />
-          <Title order={3}>Web Vulnerability Scanner</Title>
+        <Group gap="xs" wrap="nowrap">
+          {hasNavbar && (
+            // Narrow screens only: there the page list slides over the content.
+            <Burger
+              aria-controls="page-list"
+              aria-label={navOpen ? 'Hide pages' : 'Show pages'}
+              hiddenFrom="md"
+              onClick={() => setNavOpen((open) => !open)}
+              opened={navOpen}
+              size="sm"
+            />
+          )}
+          <IconShieldCheck size={24} style={{ flexShrink: 0 }} />
+          <Title order={3} visibleFrom="sm">
+            Web Vulnerability Scanner
+          </Title>
         </Group>
         {authState === 'signed-in' && (
-          <Group gap="xs">
-            <Text c="dimmed" size="sm">
+          <Group gap="xs" wrap="nowrap">
+            <Text c="dimmed" size="sm" visibleFrom="sm">
               {username}
             </Text>
             <Button
@@ -370,7 +395,20 @@ function App() {
   const selectPage = (path: string) => {
     setShowOverview(false);
     setSelectedPath(path);
+    setNavOpen(false);
   };
+
+  const selectOverview = () => {
+    setShowOverview(true);
+    setNavOpen(false);
+  };
+
+  let pageUrl: null | string = null;
+  try {
+    pageUrl = lastOptions?.url ? new URL(selectedPath, lastOptions.url).href : null;
+  } catch {
+    // Not a URL the browser can open, so there's no link.
+  }
 
   if (!loading && scanData.sites.length === 0) {
     return shell(
@@ -396,7 +434,18 @@ function App() {
   return shell(
     <VerdictContext value={verdicts}>
       <div className="app-body">
-        <nav className="app-navbar">
+        <div
+          aria-hidden
+          className={`app-navbar-backdrop ${navOpen ? 'open' : ''}`}
+          onClick={() => setNavOpen(false)}
+        />
+        <nav
+          className={`app-navbar ${navOpen ? 'open' : ''}`}
+          id="page-list"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setNavOpen(false);
+          }}
+        >
           <div className="navbar-title">
             <Group gap="xs" justify="space-between">
               <Text fw={600} size="sm">
@@ -429,7 +478,7 @@ function App() {
                 aria-current={showOverview ? 'page' : undefined}
                 className={`path-card accent accent-brand ${showOverview ? 'selected' : ''}`}
                 component="button"
-                onClick={() => setShowOverview(true)}
+                onClick={selectOverview}
                 padding="sm"
                 radius="md"
                 type="button"
@@ -507,9 +556,31 @@ function App() {
             />
           </main>
         ) : selectedSite ? (
-          <main className="app-main">
-            <Group className="content-header" justify="space-between" mb="md">
-              <Title order={4}>{selectedPath}</Title>
+          <main className={`app-main ${viewMode === 'code' ? 'app-main--fill' : ''}`}>
+            <Group className="content-header" justify="space-between" mb="md" wrap="nowrap">
+              <Group gap={4} style={{ flex: 1, minWidth: 0 }} wrap="nowrap">
+                {/* One line however long the path; the whole of it on hover. */}
+                <Tooltip label={selectedPath} multiline openDelay={400} w={480}>
+                  <Title lineClamp={1} order={4} style={{ wordBreak: 'break-all' }}>
+                    {selectedPath}
+                  </Title>
+                </Tooltip>
+                {pageUrl && (
+                  <Tooltip label="Open this page in a new tab">
+                    <ActionIcon
+                      aria-label="Open this page in a new tab"
+                      component="a"
+                      href={pageUrl}
+                      rel="noopener noreferrer"
+                      size="sm"
+                      target="_blank"
+                      variant="subtle"
+                    >
+                      <IconExternalLink size={16} />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </Group>
               <SegmentedControl
                 aria-label="View"
                 data={[

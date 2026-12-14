@@ -114,6 +114,22 @@ describe('CodeView', () => {
     expect(screen.getByText('on three')).toBeTruthy();
   });
 
+  it('renders only the rows near the view of a large page, keeping its full height', () => {
+    const html = Array.from({ length: 5000 }, (_, i) => `<p>${i + 1}</p>`).join('\n');
+    const { container } = renderView(site(html, [finding({ content: 'far down', lines: 4000 })]));
+
+    const rows = container.querySelectorAll('.code-line');
+    expect(rows.length).toBeLessThan(200);
+    expect(rows[0].querySelector('.line-number')?.textContent).toBe('1');
+    // Padding stands in for the rows not rendered: 16px + 4,9xx rows of 24px.
+    const pre = container.querySelector<HTMLElement>('.code-display')!;
+    expect(parseInt(pre.style.paddingBottom)).toBeGreaterThan(4900 * 24);
+
+    // A finding far down can still be reached.
+    fireEvent.click(screen.getByRole('button', { name: 'Go to line 4000' }));
+    expect(screen.getByText('far down')).toBeTruthy();
+  });
+
   it('opens a line with findings from the keyboard', () => {
     renderView(site('<a>', [finding({ content: 'keyed', lines: 1 })]));
 

@@ -208,10 +208,19 @@
 }
 
 /* Code view */
+/* A main area whose content fills it and scrolls inside, e.g. the Code View,
+   rather than the whole area scrolling. */
+.app-main--fill {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .code-view-container {
   display: grid;
-  grid-template-columns: 1fr 400px;
-  height: calc(100vh - 130px);
+  grid-template-columns: minmax(0, 1fr) 400px;
+  flex: 1;
+  min-height: 0;
   gap: 0;
   overflow: hidden;
 }
@@ -273,18 +282,23 @@
   outline-offset: -2px;
 }
 
+/* Vertical padding is set inline by CodeView, which also uses it to stand
+   in for the rows it doesn't render. */
 .code-display {
   background: var(--surface-page);
-  padding: 1rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
   font-family: var(--mantine-font-family-monospace);
   font-size: 0.875rem;
-  line-height: 1.5;
   margin: 0;
 }
 
+/* A fixed height (ROW_HEIGHT in CodeView), so rows can be positioned
+   without measuring them. */
 .code-line {
   display: flex;
-  padding: 0.125rem 0;
+  height: 24px;
+  line-height: 24px;
   transition: background 0.2s ease;
 }
 
@@ -403,14 +417,50 @@
   background: var(--border-strong);
 }
 
-/* Responsive */
+/* Responsive. 62em is Mantine's md breakpoint, which the header's page-list
+   button is hidden from. */
+.app-body {
+  position: relative;
+}
+
+.app-navbar-backdrop {
+  display: none;
+}
+
 @media (max-width: 62em) {
   .code-view-container {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
   .details-panel {
     border-top: 1px solid var(--border);
-    max-height: 400px;
+    max-height: 40vh;
+  }
+
+  /* The page list slides over the content, opened from the header. */
+  .app-navbar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 200;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s;
+  }
+  .app-navbar.open {
+    transform: none;
+    visibility: visible;
+    box-shadow: 4px 0 16px rgb(0 0 0 / 0.5);
+  }
+  .app-navbar-backdrop.open {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 199;
+    background: rgb(0 0 0 / 0.4);
   }
 }
 
