@@ -2,7 +2,7 @@ import { Badge, Code, Stack } from '@mantine/core';
 
 import type { HeaderFinding } from '../types';
 
-import { sortBySeverity } from '../utils/severity';
+import { sortBySeverity, STATUS_COLORS } from '../utils/severity';
 import { EmptyState } from './EmptyState';
 import { IssueCard } from './IssueCard';
 
@@ -30,7 +30,8 @@ export function HeaderCard({ finding }: { finding: HeaderFinding }) {
       description={finding.description}
       fingerprint={finding.fingerprint}
       labels={
-        <Badge color={finding.present ? 'blue' : 'gray'} size="xs" variant="light">
+        // A fact about the header, not a verdict: the severity says how bad it is.
+        <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
           {finding.present ? 'Present' : 'Missing'}
         </Badge>
       }

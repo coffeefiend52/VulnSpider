@@ -6,6 +6,7 @@ import type { CodeFinding, Site } from '../types';
 
 import { highlightLines } from '../utils/highlight';
 import { plural } from '../utils/plural';
+import { SectionHeading, SectionLabel } from './Headings';
 import { HighlightedCode, HighlightedLine } from './HighlightedCode';
 import { VulnerabilityList } from './VulnerabilityList';
 
@@ -139,7 +140,7 @@ export function CodeView({ site }: CodeViewProps) {
       <div className="code-panel">
         <Group className="code-panel-header" justify="space-between" px="md" py="sm">
           <Text fw={600} size="sm">
-            Source Code
+            Source code
           </Text>
           <Group gap="xs">
             {findingLineNumbers.length > 0 && (
@@ -246,18 +247,14 @@ export function CodeView({ site }: CodeViewProps) {
       </div>
 
       <div className="details-panel">
-        <Text fw={600} mb="sm" size="sm">
-          Finding Details
-        </Text>
+        <SectionHeading>Finding details</SectionHeading>
         <Divider mb="sm" />
         {selectedFindings.length > 0 ? (
           <Stack gap="lg">
             {selectedFindings.map((finding, i) => (
               <Stack gap="sm" key={i}>
                 <div>
-                  <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
-                    {finding.type}
-                  </Text>
+                  <SectionLabel>{finding.type}</SectionLabel>
                   <HighlightedCode code={finding.content} language="auto" />
                 </div>
                 <VulnerabilityList vulnerabilities={finding.vulnerabilities} />

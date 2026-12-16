@@ -6,6 +6,7 @@ import { FindingTypeIcon } from '../utils/findingIcons';
 import { formatLines } from '../utils/lineRanges';
 import { sortBySeverity } from '../utils/severity';
 import { dismissedClass, useVerdict } from '../utils/verdicts';
+import { SectionLabel } from './Headings';
 import { HighlightedCode } from './HighlightedCode';
 import { SeverityBadge } from './SeverityBadge';
 import { VerdictBadge } from './Verdict';
@@ -74,9 +75,7 @@ export function FindingCard({ finding, value }: FindingCardProps) {
       <Accordion.Panel>
         <Stack gap="sm">
           <div>
-            <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
-              Code
-            </Text>
+            <SectionLabel>Code</SectionLabel>
             {/* A page finding may quote markup or an inline script. */}
             <HighlightedCode
               code={finding.content}

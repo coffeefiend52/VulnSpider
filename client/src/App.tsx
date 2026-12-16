@@ -45,6 +45,7 @@ import { AuthPage } from './components/AuthPage';
 import { ChecklistPage } from './components/ChecklistPage';
 import { CodeView } from './components/CodeView';
 import { FindingsView } from './components/FindingsView';
+import { PageTitle } from './components/Headings';
 import { PathCard } from './components/PathCard';
 import { ScanForm } from './components/ScanForm';
 import { SiteOverview } from './components/SiteOverview';
@@ -56,6 +57,7 @@ import {
   PAGE_STATUS_ORDER,
   pageStatus,
   type SiteIssueSummary,
+  STATUS_COLORS,
   summarizeSite,
   summarizeSites,
 } from './utils/severity';
@@ -72,18 +74,18 @@ const SCAN_OUTCOMES: Record<
 > = {
   complete: null,
   failed: {
-    color: 'red',
+    color: STATUS_COLORS.failed,
     description: 'The scan ended with an error, so these results are partial.',
     label: 'Failed',
   },
   interrupted: {
-    color: 'orange',
+    color: STATUS_COLORS.warning,
     description: 'The server stopped during this scan, so these results are partial.',
     label: 'Interrupted',
   },
   running: null,
   stopped: {
-    color: 'orange',
+    color: STATUS_COLORS.warning,
     description: 'This scan was stopped before it finished, so these results are partial.',
     label: 'Stopped',
   },
@@ -261,9 +263,9 @@ function App() {
               size="sm"
             />
           )}
-          <IconShieldCheck size={24} style={{ flexShrink: 0 }} />
-          <Title order={3} visibleFrom="sm">
-            Web Vulnerability Scanner
+          <IconShieldCheck aria-hidden className="app-logo" size={22} />
+          <Title order={1} size="h4" visibleFrom="sm">
+            Web vulnerability scanner
           </Title>
         </Group>
         {authState === 'signed-in' && (
@@ -335,7 +337,7 @@ function App() {
       }}
       variant="light"
     >
-      {stoppable ? 'Stop scan' : 'New Scan'}
+      {stoppable ? 'Stop scan' : 'New scan'}
     </Button>
   );
 
@@ -451,10 +453,10 @@ function App() {
           <div className="navbar-title">
             <Group gap="xs" justify="space-between">
               <Text fw={600} size="sm">
-                Scanned Pages
+                Scanned pages
               </Text>
               {loading ? (
-                <Badge color="blue" size="xs" variant="light">
+                <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
                   {scanProgress} scanned…
                 </Badge>
               ) : (
@@ -564,9 +566,9 @@ function App() {
               <Group gap={4} style={{ flex: 1, minWidth: 0 }} wrap="nowrap">
                 {/* One line however long the path; the whole of it on hover. */}
                 <Tooltip label={selectedPath} multiline openDelay={400} w={480}>
-                  <Title lineClamp={1} order={4} style={{ wordBreak: 'break-all' }}>
+                  <PageTitle lineClamp={1} style={{ wordBreak: 'break-all' }}>
                     {selectedPath}
-                  </Title>
+                  </PageTitle>
                 </Tooltip>
                 {pageUrl && (
                   <Tooltip label="Open this page in a new tab">
@@ -588,7 +590,7 @@ function App() {
                 aria-label="View"
                 data={[
                   { label: <ViewLabel icon={IconFileText} text="Findings" />, value: 'findings' },
-                  { label: <ViewLabel icon={IconCode} text="Code View" />, value: 'code' },
+                  { label: <ViewLabel icon={IconCode} text="Code view" />, value: 'code' },
                 ]}
                 onChange={(v) => setViewMode(v as ViewMode)}
                 value={viewMode}

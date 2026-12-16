@@ -4,7 +4,7 @@ import { IconCookie } from '@tabler/icons-react';
 import type { CookieFinding, CookieIssue } from '../types';
 
 import { plural } from '../utils/plural';
-import { sortBySeverity, worstSeverity } from '../utils/severity';
+import { sortBySeverity, STATUS_COLORS, worstSeverity } from '../utils/severity';
 import { EmptyState } from './EmptyState';
 import { IssueCard } from './IssueCard';
 
@@ -57,11 +57,11 @@ export function CookiesPanel({ findings }: CookiesPanelProps) {
                 <CookieName name={cookie.name} />
               </Text>
               {cookie.issues.length > 0 ? (
-                <Badge color="orange" size="xs" variant="light">
+                <Badge color={STATUS_COLORS.warning} size="xs" variant="light">
                   {plural(cookie.issues.length, 'issue')}
                 </Badge>
               ) : (
-                <Badge color="teal" size="xs" variant="light">
+                <Badge color={STATUS_COLORS.ok} size="xs" variant="light">
                   OK
                 </Badge>
               )}

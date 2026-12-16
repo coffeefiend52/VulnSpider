@@ -1,4 +1,4 @@
-import { Group, Paper, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import { Group, Paper, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useContext } from 'react';
 
 import type { ScanData } from '../types';
@@ -7,6 +7,7 @@ import { plural } from '../utils/plural';
 import { severityRank, summarizeSite, summarizeSites } from '../utils/severity';
 import { VerdictContext } from '../utils/verdicts';
 import { CertificatePanel } from './CertificatePanel';
+import { PageTitle, SectionHeading } from './Headings';
 import { IssueSummary } from './IssueSummary';
 import { RobotsTxtPanel } from './RobotsTxtPanel';
 import { SeverityBadge } from './SeverityBadge';
@@ -50,7 +51,7 @@ export function SiteOverview({
   return (
     <Stack gap="lg" maw={900}>
       <div>
-        <Title order={4}>Site overview</Title>
+        <PageTitle>Site overview</PageTitle>
         <Text c="dimmed" size="sm">
           {url ? `${url} · ` : ''}
           {plural(scanData.sites.length, 'page')} scanned
@@ -67,9 +68,7 @@ export function SiteOverview({
 
       {worstPages.length > 0 && (
         <div>
-          <Text fw={600} mb="xs" size="sm">
-            Pages needing attention
-          </Text>
+          <SectionHeading>Pages needing attention</SectionHeading>
           <Stack gap={6}>
             {worstPages.map(({ path, summary: page }) => (
               <UnstyledButton key={path} onClick={() => onSelectPage(path)}>
@@ -91,9 +90,7 @@ export function SiteOverview({
       )}
 
       <div>
-        <Text fw={600} mb="xs" size="sm">
-          Site checks
-        </Text>
+        <SectionHeading>Site checks</SectionHeading>
         <Stack gap="xs">
           <SkippedPagesPanel
             pagesNotVisited={scanData.pagesNotVisited}

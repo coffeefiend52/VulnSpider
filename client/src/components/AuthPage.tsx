@@ -1,9 +1,10 @@
-import { Anchor, Button, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Anchor, Button, Paper, PasswordInput, Stack, Text, TextInput } from '@mantine/core';
 import { IconLock, IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import { AuthError, login, register } from '../api';
 import { ErrorAlert } from './ErrorAlert';
+import { PageTitle } from './Headings';
 
 type Mode = 'register' | 'sign-in';
 
@@ -68,7 +69,7 @@ export function AuthPage({ onSignedIn }: AuthPageProps) {
         <form onSubmit={handleSubmit}>
           <Stack gap="md">
             <div>
-              <Title order={3}>{registering ? 'Create an account' : 'Sign in'}</Title>
+              <PageTitle>{registering ? 'Create an account' : 'Sign in'}</PageTitle>
               <Text c="dimmed" size="sm">
                 {registering
                   ? 'Your targets, scans and checklists are private to your account.'

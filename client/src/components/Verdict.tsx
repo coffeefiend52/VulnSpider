@@ -2,12 +2,13 @@ import { Badge, Tooltip } from '@mantine/core';
 
 import type { ChecklistItem } from '../types';
 
+import { STATUS_COLORS } from '../utils/severity';
 import { useVerdict } from '../utils/verdicts';
 
 const LABELS: Record<Exclude<ChecklistItem['status'], 'open'>, { color: string; label: string }> = {
-  confirmed: { color: 'red', label: 'Confirmed' },
-  false_positive: { color: 'gray', label: 'Marked false positive' },
-  fixed: { color: 'orange', label: 'Marked fixed' },
+  confirmed: { color: STATUS_COLORS.failed, label: 'Confirmed' },
+  false_positive: { color: STATUS_COLORS.neutral, label: 'Marked false positive' },
+  fixed: { color: STATUS_COLORS.ok, label: 'Marked fixed' },
 };
 
 /** The checklist status of a finding, unless it's still open; notes show on hover. */

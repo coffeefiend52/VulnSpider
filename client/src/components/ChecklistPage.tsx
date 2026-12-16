@@ -8,7 +8,6 @@ import {
   Stack,
   Text,
   Textarea,
-  Title,
   Tooltip,
 } from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
@@ -26,7 +25,9 @@ import type {
 import { API_URL, apiFetch } from '../api';
 import { describeLocation } from '../utils/checklistLocation';
 import { plural } from '../utils/plural';
+import { STATUS_COLORS } from '../utils/severity';
 import { ErrorAlert } from './ErrorAlert';
+import { PageTitle, SectionHeading } from './Headings';
 import { SeverityBadge } from './SeverityBadge';
 
 type Status = ChecklistItem['status'];
@@ -51,7 +52,7 @@ function LatestScanBadge({ item }: { item: ChecklistItem }) {
   if (item.in_latest_scan === 'missing') {
     return (
       <Tooltip label="The latest scan revisited where this was seen and didn't find it, so it may be fixed.">
-        <Badge color="teal" size="xs" variant="light">
+        <Badge color={STATUS_COLORS.ok} size="xs" variant="light">
           Not found in latest scan
         </Badge>
       </Tooltip>
@@ -60,7 +61,7 @@ function LatestScanBadge({ item }: { item: ChecklistItem }) {
   if (item.in_latest_scan === 'not_checked') {
     return (
       <Tooltip label="The latest scan didn't revisit any page this was seen on, so it wasn't rechecked.">
-        <Badge color="gray" size="xs" variant="light">
+        <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
           Not rechecked
         </Badge>
       </Tooltip>
@@ -101,11 +102,11 @@ type NoteState = 'saved' | 'saving';
 const SAVED_SHOWN_MS = 2500;
 
 const SCAN_STATUS_COLORS: Record<Scan['status'], string> = {
-  complete: 'teal',
-  failed: 'red',
-  interrupted: 'orange',
-  running: 'blue',
-  stopped: 'orange',
+  complete: STATUS_COLORS.ok,
+  failed: STATUS_COLORS.failed,
+  interrupted: STATUS_COLORS.warning,
+  running: STATUS_COLORS.neutral,
+  stopped: STATUS_COLORS.warning,
 };
 
 interface ChecklistPageProps {
@@ -299,9 +300,7 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
 
         {scans.length > 0 && (
           <Paper p="sm" radius="md" withBorder>
-            <Text fw={600} mb="xs" size="sm">
-              Scans
-            </Text>
+            <SectionHeading>Scans</SectionHeading>
             <Stack gap={4}>
               {scans.map((scan) => (
                 <Group gap="sm" key={scan.id}>
@@ -336,7 +335,7 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
         )}
 
         <Group justify="space-between">
-          <Title order={4}>Checklist</Title>
+          <PageTitle>Checklist</PageTitle>
           <Select
             allowDeselect={false}
             data={FILTER_OPTIONS}

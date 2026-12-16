@@ -259,7 +259,7 @@ describe('App scanning', () => {
       stream.push({ certificate: null, pages_not_visited: 0, robots_txt: null, type: 'done' });
       stream.end();
     });
-    expect(await screen.findByRole('button', { name: 'New Scan' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'New scan' })).toBeTruthy();
     expect(screen.queryByRole('progressbar', { name: 'Scan in progress' })).toBeNull();
   });
 
@@ -345,7 +345,7 @@ describe('App saved scans', () => {
 
     expect(await screen.findByRole('heading', { name: '/first' })).toBeTruthy();
     expect(screen.getByText('Interrupted')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'New Scan' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New scan' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: /Rule hits/ }));
     expect(await screen.findByText('Marked false positive')).toBeTruthy();
@@ -400,7 +400,7 @@ describe('App saved scans', () => {
     expect(await screen.findByRole('heading', { name: 'Site overview' })).toBeTruthy();
   });
 
-  it('goes back to the form, and to /, on New Scan', async () => {
+  it('goes back to the form, and to /, on New scan', async () => {
     window.history.replaceState(null, '', '/scans/7');
     stubServer('alice', undefined, {
       '/scans/7': savedScan,
@@ -408,7 +408,7 @@ describe('App saved scans', () => {
     });
     renderApp();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'New Scan' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New scan' }));
 
     expect(await screen.findByPlaceholderText('https://example.com')).toBeTruthy();
     expect(window.location.pathname).toBe('/');

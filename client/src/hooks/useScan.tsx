@@ -19,6 +19,7 @@ import { apiFetch, describeApiError } from '../api';
 import { type HeaderRow, headersForRequest } from '../utils/customHeaders';
 import { plural } from '../utils/plural';
 import { applyResults, EMPTY_SCAN, savedOptions } from '../utils/scanResults';
+import { STATUS_COLORS } from '../utils/severity';
 
 type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent | SseSkippedEvent | SseStartedEvent;
 
@@ -233,7 +234,7 @@ export function useScan() {
             }));
             notifications.update({
               autoClose: 4000,
-              color: 'teal',
+              color: STATUS_COLORS.ok,
               icon: <IconCheck size={16} />,
               id: notifId,
               loading: false,

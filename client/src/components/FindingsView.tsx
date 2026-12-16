@@ -5,7 +5,7 @@ import { type ReactNode, useContext, useState } from 'react';
 import type { CodeFinding, FindingType, SeverityLevel, Site } from '../types';
 
 import { plural } from '../utils/plural';
-import { findingSeverity, sortBySeverity, summarizeSite } from '../utils/severity';
+import { findingSeverity, sortBySeverity, STATUS_COLORS, summarizeSite } from '../utils/severity';
 import { VerdictContext } from '../utils/verdicts';
 import { CookieIssueCard, CookiesPanel } from './CookiesPanel';
 import { EmptyState } from './EmptyState';
@@ -105,7 +105,7 @@ export function FindingsView({ site }: FindingsViewProps) {
       <IssueSummary summary={summary} />
       {analysisErrors.length > 0 && (
         <Alert
-          color="yellow"
+          color={STATUS_COLORS.warning}
           icon={<IconAlertTriangle size={16} />}
           title="Code analysis incomplete"
         >
@@ -115,7 +115,7 @@ export function FindingsView({ site }: FindingsViewProps) {
       )}
       {truncated.length > 0 && (
         <Alert
-          color="blue"
+          color={STATUS_COLORS.neutral}
           icon={<IconInfoCircle size={16} />}
           title="Only partly analysed by the LLM"
         >

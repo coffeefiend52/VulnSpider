@@ -3,6 +3,8 @@ import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
 import type { RobotsTxtResult } from '../types';
 
 import { plural } from '../utils/plural';
+import { STATUS_COLORS } from '../utils/severity';
+import { SectionLabel } from './Headings';
 
 // The user-agent token the server's crawler matches robots.txt groups by
 // (robots_utils.USER_AGENT_TOKEN).
@@ -16,9 +18,7 @@ function PathList({ label, paths }: { label: string; paths: string[] }) {
   if (paths.length === 0) return null;
   return (
     <div>
-      <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
-        {label}
-      </Text>
+      <SectionLabel>{label}</SectionLabel>
       <Stack gap={2}>
         {paths.map((path, i) => (
           <Code key={i} style={{ wordBreak: 'break-all' }}>
@@ -42,15 +42,15 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
               Robots.txt
             </Text>
             {robotsTxt.found ? (
-              <Badge color="orange" size="xs" variant="light">
+              <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
                 {plural(allDisallowed.length, 'disallowed path')}
               </Badge>
             ) : robotsTxt.unreachable ? (
-              <Badge color="red" size="xs" variant="light">
+              <Badge color={STATUS_COLORS.failed} size="xs" variant="light">
                 Unreachable
               </Badge>
             ) : (
-              <Badge color="gray" size="xs" variant="light">
+              <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
                 Not found
               </Badge>
             )}
@@ -58,20 +58,20 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
         </Accordion.Control>
         <Accordion.Panel>
           {robotsTxt.unreachable ? (
-            <Text c="dimmed" size="xs">
+            <Text c="dimmed" size="sm">
               robots.txt couldn&apos;t be fetched: the server returned an error or didn&apos;t
               answer. The robots.txt standard treats that as disallowing the whole site, so with
               &quot;Respect robots.txt&quot; on, nothing is crawled.
             </Text>
           ) : !robotsTxt.found ? (
-            <Text c="dimmed" size="xs">
+            <Text c="dimmed" size="sm">
               No robots.txt file was found at this origin.
             </Text>
           ) : (
             <Stack gap="xs">
               {robotsTxt.rules.map((group, i) => (
                 <Stack gap={4} key={i}>
-                  <Text fw={600} size="xs">
+                  <Text fw={600} size="sm">
                     User-agent: <Code>{group.user_agent}</Code>
                     {group.user_agent.toLowerCase() === USER_AGENT_TOKEN && ' (this scanner)'}
                   </Text>
@@ -81,15 +81,13 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
               ))}
               <PathList label="Sitemaps" paths={robotsTxt.sitemaps} />
               {robotsTxt.crawl_delay !== null && (
-                <Text size="xs">
+                <Text size="sm">
                   Crawl-delay: <Code>{robotsTxt.crawl_delay}s</Code>
                 </Text>
               )}
               {robotsTxt.raw && (
                 <div>
-                  <Text c="dimmed" fw={600} mb={4} size="xs" tt="uppercase">
-                    Raw
-                  </Text>
+                  <SectionLabel>Raw</SectionLabel>
                   <Code block>{robotsTxt.raw}</Code>
                 </div>
               )}

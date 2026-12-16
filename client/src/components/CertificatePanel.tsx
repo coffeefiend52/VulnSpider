@@ -4,6 +4,7 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import type { ScanData } from '../types';
 
 import { plural } from '../utils/plural';
+import { STATUS_COLORS } from '../utils/severity';
 
 /**
  * The certificate report from the server (crawler/ssl_utils.py): either
@@ -41,8 +42,8 @@ function commonName(name: [string, string][][] | undefined): null | string {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <Text size="xs">
-      <Text c="dimmed" component="span" size="xs">
+    <Text size="sm">
+      <Text c="dimmed" component="span" size="sm">
         {label}:{' '}
       </Text>
       <Code style={{ wordBreak: 'break-all' }}>{value}</Code>
@@ -55,19 +56,19 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
   const issues = report.issues ?? [];
 
   const badge = report.error ? (
-    <Badge color="red" size="xs" variant="light">
+    <Badge color={STATUS_COLORS.failed} size="xs" variant="light">
       {ERROR_LABELS[report.error] ?? 'Error'}
     </Badge>
   ) : report.expired ? (
-    <Badge color="red" size="xs" variant="light">
+    <Badge color={STATUS_COLORS.failed} size="xs" variant="light">
       Expired
     </Badge>
   ) : issues.length > 0 ? (
-    <Badge color="yellow" size="xs" variant="light">
+    <Badge color={STATUS_COLORS.warning} size="xs" variant="light">
       {plural(issues.length, 'issue')}
     </Badge>
   ) : (
-    <Badge color="teal" size="xs" variant="light">
+    <Badge color={STATUS_COLORS.ok} size="xs" variant="light">
       Valid
     </Badge>
   );
@@ -89,11 +90,11 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
         <Accordion.Panel>
           {report.error ? (
             <Stack gap="xs">
-              <Text c="dimmed" size="xs" style={{ wordBreak: 'break-word' }}>
+              <Text c="dimmed" size="sm" style={{ wordBreak: 'break-word' }}>
                 {report.detail ?? report.error}
               </Text>
               {report.error === 'certificate_verification_failed' && (
-                <Text c="dimmed" size="xs">
+                <Text c="dimmed" size="sm">
                   Browsers would warn visitors about this certificate. The scan still read the
                   site&apos;s pages.
                 </Text>
@@ -110,10 +111,10 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
                 <Group align="flex-start" c="yellow.5" gap={4} key={i} wrap="nowrap">
                   <IconAlertTriangle
                     aria-hidden
-                    size={12}
+                    size={14}
                     style={{ flexShrink: 0, marginTop: 3 }}
                   />
-                  <Text inherit size="xs">
+                  <Text inherit size="sm">
                     {issue}
                   </Text>
                 </Group>

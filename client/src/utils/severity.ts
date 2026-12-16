@@ -9,14 +9,32 @@ export const SEVERITY_ORDER: readonly SeverityLevel[] = [
   'info',
 ];
 
-/** Mantine colours for each severity, used for every severity badge and accent. */
+/**
+ * Mantine colours for each severity, used for every severity badge and
+ * accent. Orange and blue mean a severity and nothing else.
+ */
 export const SEVERITY_COLORS: Record<SeverityLevel, string> = {
   critical: 'red',
   high: 'orange',
   info: 'gray',
-  low: 'teal',
+  low: 'blue',
   medium: 'yellow',
 };
+
+/**
+ * Mantine colours for anything that isn't a severity: a check's result, a
+ * scan's state. Kept to these four so a colour reads the same everywhere.
+ */
+export const STATUS_COLORS = {
+  /** Broken or failed: an expired certificate, a failed scan. */
+  failed: 'red',
+  /** Facts and states that are neither good nor bad. */
+  neutral: 'gray',
+  /** Checked and fine. */
+  ok: 'forest',
+  /** Worth a look, or only partly done. */
+  warning: 'yellow',
+} as const;
 
 export function severityRank(severity: SeverityLevel): number {
   return SEVERITY_ORDER.indexOf(severity);

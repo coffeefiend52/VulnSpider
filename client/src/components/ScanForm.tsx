@@ -9,7 +9,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
@@ -20,6 +19,7 @@ import type { ModelsResponse } from '../types';
 import { apiFetch, describeApiError } from '../api';
 import { type HeaderRow, validateHeaderRows } from '../utils/customHeaders';
 import { CustomHeadersInput } from './CustomHeadersInput';
+import { PageTitle } from './Headings';
 
 interface ScanFormProps {
   /** Values to start with, e.g. those of a scan that just failed. */
@@ -107,9 +107,7 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
       <Paper className="form-card" p="xl" radius="md">
         <Stack gap="md">
           <div>
-            <Title mb={4} order={3}>
-              Scan a Website
-            </Title>
+            <PageTitle mb={4}>Scan a website</PageTitle>
             <Text c="dimmed" size="sm">
               Enter a URL to crawl and analyse for security vulnerabilities.
             </Text>
