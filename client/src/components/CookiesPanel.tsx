@@ -10,7 +10,7 @@ import { IssueCard } from './IssueCard';
 
 function CookieName({ name }: { name: string }) {
   return (
-    <Group component="span" gap={4} wrap="nowrap">
+    <Group component="span" gap="xxs" wrap="nowrap">
       <IconCookie aria-hidden size={14} style={{ flexShrink: 0 }} />
       {name}
     </Group>
@@ -51,8 +51,8 @@ export function CookiesPanel({ findings }: CookiesPanelProps) {
     <Stack gap="sm">
       {sortBySeverity(findings, (c) => worstSeverity(c.issues.map((i) => i.severity))).map(
         (cookie, idx) => (
-          <Paper className="issue-card" key={idx} p="sm" radius="sm">
-            <Group gap="xs" mb={6}>
+          <Paper className="card" key={idx} p="sm">
+            <Group gap="xs" mb="xs">
               <Text fw={600} size="sm">
                 <CookieName name={cookie.name} />
               </Text>
@@ -66,7 +66,7 @@ export function CookiesPanel({ findings }: CookiesPanelProps) {
                 </Badge>
               )}
             </Group>
-            <Text c="dimmed" mb={cookie.issues.length > 0 ? 8 : 0} size="xs">
+            <Text c="dimmed" mb={cookie.issues.length > 0 ? 'xs' : 0} size="xs">
               <Code>{cookie.raw}</Code>
             </Text>
             {cookie.issues.length > 0 && (

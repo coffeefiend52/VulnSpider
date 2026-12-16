@@ -87,7 +87,7 @@ export function CustomHeadersInput({
             <ActionIcon
               aria-label={`Remove header ${index + 1}`}
               color="gray"
-              mt={4}
+              mt="xxs"
               onClick={() => onChange(rows.filter((r) => r.id !== row.id))}
               variant="subtle"
             >

@@ -1,18 +1,9 @@
 import { Badge, Group, Text } from '@mantine/core';
 
-import type { SeverityLevel } from '../types';
 import type { SiteIssueSummary } from '../utils/severity';
 
 import { plural } from '../utils/plural';
-import { SEVERITY_COLORS, SEVERITY_ORDER } from '../utils/severity';
-
-const LABELS: Record<SeverityLevel, string> = {
-  critical: 'Critical',
-  high: 'High',
-  info: 'Info',
-  low: 'Low',
-  medium: 'Medium',
-};
+import { SEVERITY_COLORS, SEVERITY_LABELS, SEVERITY_ORDER } from '../utils/severity';
 
 interface IssueSummaryProps {
   summary: SiteIssueSummary;
@@ -28,8 +19,15 @@ export function IssueSummary({ summary }: IssueSummaryProps) {
         </Text>
       ) : (
         SEVERITY_ORDER.filter((severity) => summary.counts[severity] > 0).map((severity) => (
-          <Badge color={SEVERITY_COLORS[severity]} key={severity} size="lg" variant="light">
-            {summary.counts[severity]} {LABELS[severity]}
+          <Badge
+            className="severity-badge"
+            color={SEVERITY_COLORS[severity]}
+            data-severity={severity}
+            key={severity}
+            size="lg"
+            variant="light"
+          >
+            {summary.counts[severity]} {SEVERITY_LABELS[severity]}
           </Badge>
         ))
       )}

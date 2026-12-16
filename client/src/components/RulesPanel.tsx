@@ -1,4 +1,4 @@
-import { Badge, Code, Stack, Text } from '@mantine/core';
+import { Code, Stack, Text } from '@mantine/core';
 
 import type { PrefilterCandidate } from '../types';
 
@@ -29,12 +29,7 @@ export function RulesPanel({ candidates }: RulesPanelProps) {
           descriptionLabel="Why flagged"
           fingerprint={candidate.fingerprint}
           key={`${candidate.rule_id}-${candidate.source}-${candidate.line}-${idx}`}
-          labels={
-            <Badge color="gray" size="xs" variant="light">
-              Rule hit
-            </Badge>
-          }
-          meta={`${candidate.source}, line ${candidate.line} · ${candidate.kind}`}
+          meta={`Rule hit · ${candidate.source}, line ${candidate.line} · ${candidate.kind}`}
           recommendation={candidate.recommendation}
           severity={candidate.severity}
           title={candidate.rule_id}

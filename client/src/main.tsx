@@ -1,4 +1,12 @@
-import { createTheme, MantineProvider } from '@mantine/core';
+import {
+  Badge,
+  createTheme,
+  defaultVariantColorsResolver,
+  MantineProvider,
+  parseThemeColor,
+  rgba,
+  type VariantColorsResolver,
+} from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -9,6 +17,28 @@ import '@mantine/core/styles.layer.css';
 import '@mantine/notifications/styles.layer.css';
 
 import App from './App.tsx';
+
+/**
+ * Mantine tints its light variant with shade 6, which for the accent is a
+ * deep green that comes out murky on a dark background. The accent's light
+ * variant (light buttons, "OK" badges) uses the brighter shade 5 instead,
+ * with shade 3 text.
+ */
+const variantColorResolver: VariantColorsResolver = (input) => {
+  const defaults = defaultVariantColorsResolver(input);
+  const parsed = parseThemeColor({
+    color: input.color || input.theme.primaryColor,
+    theme: input.theme,
+  });
+  if (input.variant !== 'light' || parsed.color !== 'forest') return defaults;
+  const shades = input.theme.colors.forest;
+  return {
+    ...defaults,
+    background: rgba(shades[5], 0.18),
+    color: shades[3],
+    hover: rgba(shades[5], 0.26),
+  };
+};
 
 const theme = createTheme({
   colors: {
@@ -29,26 +59,45 @@ const theme = createTheme({
     ],
     // The accent: buttons, links, the selected item and focus rings, never
     // whole surfaces. Lightest to darkest; shade 6 is the accent itself.
+    // Shade 6 keeps white text above 4.5:1 contrast.
     forest: [
-      '#E6F4EE',
-      '#CDE9DD',
-      '#A3D6C0',
-      '#76C1A1',
-      '#4FAA85',
-      '#389570',
-      '#2B7A5E',
-      '#22644D',
-      '#1A4D3C',
-      '#11362A',
+      '#E3F8EE',
+      '#C4EFDA',
+      '#93E0BC',
+      '#5FCF9C',
+      '#38BD82',
+      '#25A06C',
+      '#1D8159',
+      '#186A4A',
+      '#13533A',
+      '#0D3B29',
     ],
+  },
+  components: {
+    // Mantine's badges are uppercase and bold; in sentence case they read as
+    // labels rather than warnings, and a row of them is quieter.
+    Badge: Badge.extend({
+      styles: { root: { fontWeight: 600, letterSpacing: 0, textTransform: 'none' } },
+    }),
   },
   defaultRadius: 'md',
   fontFamily: "'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif",
   fontFamilyMonospace: "ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace",
   headings: { fontWeight: '600' },
   primaryColor: 'forest',
-  // Applies to every colour's filled variant, e.g. severity badges.
+  // Applies to every colour's filled variant, e.g. primary buttons.
   primaryShade: 6,
+  // Every gap and margin in the app comes from this scale, in steps of 4px.
+  // xxs is for things that belong together, like an icon and its label.
+  spacing: {
+    lg: '1.5rem',
+    md: '1rem',
+    sm: '0.75rem',
+    xl: '2rem',
+    xs: '0.5rem',
+    xxs: '0.25rem',
+  },
+  variantColorResolver,
 });
 
 createRoot(document.getElementById('root')!).render(

@@ -32,7 +32,7 @@ export function SkippedPagesPanel({ pagesNotVisited, skipped }: SkippedPagesPane
   if (skipped.length === 0 && notVisited === 0) return null;
 
   return (
-    <Accordion radius="sm" variant="filled">
+    <Accordion classNames={{ item: 'card' }} variant="separated">
       <Accordion.Item value="skipped">
         <Accordion.Control>
           <Group gap="xs">
@@ -45,9 +45,9 @@ export function SkippedPagesPanel({ pagesNotVisited, skipped }: SkippedPagesPane
               </Badge>
             )}
             {notVisited > 0 && (
-              <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
+              <Text c="dimmed" size="xs">
                 {notVisited} over limit
-              </Badge>
+              </Text>
             )}
           </Group>
         </Accordion.Control>

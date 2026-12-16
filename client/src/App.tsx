@@ -101,7 +101,7 @@ const PAGE_SORTS: { label: string; value: PageSort }[] = [
 
 function ViewLabel({ icon: Icon, text }: { icon: typeof IconCode; text: string }) {
   return (
-    <Group gap={6} wrap="nowrap">
+    <Group gap="xs" wrap="nowrap">
       <Icon aria-hidden size={16} />
       <span>{text}</span>
     </Group>
@@ -270,27 +270,40 @@ function App() {
         </Group>
         {authState === 'signed-in' && (
           <Group gap="xs" wrap="nowrap">
+            {/* Where you are, not something to act on, so links rather than
+                filled buttons: the accent is kept for actions. */}
+            <nav aria-label="Main" className="header-nav">
+              <Button
+                aria-current={page === 'scan' ? 'page' : undefined}
+                className="header-link"
+                color="gray"
+                leftSection={<IconSearch size={16} />}
+                onClick={showScanPage}
+                size="sm"
+                variant="subtle"
+              >
+                Scan
+              </Button>
+              <Button
+                aria-current={page === 'checklist' ? 'page' : undefined}
+                className="header-link"
+                color="gray"
+                leftSection={<IconCheckbox size={16} />}
+                onClick={() => setPage('checklist')}
+                size="sm"
+                variant="subtle"
+              >
+                Checklist
+              </Button>
+            </nav>
+            <Divider orientation="vertical" visibleFrom="sm" />
             <Text c="dimmed" size="sm" visibleFrom="sm">
               {username}
             </Text>
             <Button
-              leftSection={<IconSearch size={16} />}
-              onClick={showScanPage}
-              size="sm"
-              variant={page === 'scan' ? 'filled' : 'light'}
-            >
-              Scan
-            </Button>
-            <Button
-              leftSection={<IconCheckbox size={16} />}
-              onClick={() => setPage('checklist')}
-              size="sm"
-              variant={page === 'checklist' ? 'filled' : 'light'}
-            >
-              Checklist
-            </Button>
-            <Button
               aria-label="Sign out"
+              className="header-link"
+              color="gray"
               leftSection={<IconLogout size={16} />}
               onClick={() => void handleLogout()}
               size="sm"
@@ -335,7 +348,9 @@ function App() {
         setShowOverview(false);
         reset();
       }}
-      variant="light"
+      // Starting a new scan is the sidebar's main action; stopping isn't
+      // something to draw the eye to.
+      variant={stoppable ? 'default' : 'filled'}
     >
       {stoppable ? 'Stop scan' : 'New scan'}
     </Button>
@@ -444,6 +459,7 @@ function App() {
           onClick={() => setNavOpen(false)}
         />
         <nav
+          aria-label="Scanned pages"
           className={`app-navbar ${navOpen ? 'open' : ''}`}
           id="page-list"
           onKeyDown={(e) => {
@@ -456,9 +472,9 @@ function App() {
                 Scanned pages
               </Text>
               {loading ? (
-                <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
+                <Text c="dimmed" size="xs">
                   {scanProgress} scanned…
-                </Badge>
+                </Text>
               ) : (
                 outcome && (
                   <Tooltip label={outcome.description} multiline w={260}>
@@ -470,7 +486,7 @@ function App() {
               )}
             </Group>
             {following && (
-              <Text c="dimmed" mt={4} size="xs">
+              <Text c="dimmed" mt="xxs" size="xs">
                 Running elsewhere; new pages appear as they&apos;re saved.
               </Text>
             )}
@@ -563,7 +579,7 @@ function App() {
         ) : selectedSite ? (
           <main className={`app-main ${viewMode === 'code' ? 'app-main--fill' : ''}`}>
             <Group className="content-header" justify="space-between" mb="md" wrap="nowrap">
-              <Group gap={4} style={{ flex: 1, minWidth: 0 }} wrap="nowrap">
+              <Group gap="xxs" style={{ flex: 1, minWidth: 0 }} wrap="nowrap">
                 {/* One line however long the path; the whole of it on hover. */}
                 <Tooltip label={selectedPath} multiline openDelay={400} w={480}>
                   <PageTitle lineClamp={1} style={{ wordBreak: 'break-all' }}>

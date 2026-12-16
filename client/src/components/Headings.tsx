@@ -26,7 +26,7 @@ export function SectionHeading(props: Omit<TitleProps, 'order' | 'size'>) {
 /** A small uppercase label over a block of content, such as a code snippet. */
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <Text c="dimmed" fw={600} lts={0.4} mb={4} size="xs" tt="uppercase">
+    <Text c="dimmed" fw={600} lts={0.4} mb="xxs" size="xs" tt="uppercase">
       {children}
     </Text>
   );

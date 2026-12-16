@@ -61,9 +61,9 @@ function LatestScanBadge({ item }: { item: ChecklistItem }) {
   if (item.in_latest_scan === 'not_checked') {
     return (
       <Tooltip label="The latest scan didn't revisit any page this was seen on, so it wasn't rechecked.">
-        <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
+        <Text c="dimmed" size="xs">
           Not rechecked
-        </Badge>
+        </Text>
       </Tooltip>
     );
   }
@@ -299,9 +299,9 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
         {error && <ErrorAlert onClose={() => setError(null)}>{error}</ErrorAlert>}
 
         {scans.length > 0 && (
-          <Paper p="sm" radius="md" withBorder>
+          <Paper className="card" p="sm">
             <SectionHeading>Scans</SectionHeading>
-            <Stack gap={4}>
+            <Stack gap="xxs">
               {scans.map((scan) => (
                 <Group gap="sm" key={scan.id}>
                   <Badge color={SCAN_STATUS_COLORS[scan.status]} size="sm" variant="light">
@@ -355,9 +355,9 @@ export function ChecklistPage({ onOpenScan }: ChecklistPageProps = {}) {
         ) : (
           <Stack gap="sm">
             {visibleItems.map((item) => (
-              <Paper key={item.fingerprint} p="md" radius="md" withBorder>
+              <Paper className="card" key={item.fingerprint} p="md">
                 <Group align="flex-start" justify="space-between" wrap="nowrap">
-                  <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+                  <Stack gap="xxs" style={{ flex: 1, minWidth: 0 }}>
                     <Group gap="xs">
                       <SeverityBadge severity={item.severity} />
                       <Text fw={600} size="sm" style={{ wordBreak: 'break-word' }}>

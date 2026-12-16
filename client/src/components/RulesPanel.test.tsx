@@ -40,8 +40,7 @@ describe('RulesPanel', () => {
     ]);
 
     expect(screen.getByText('js-eval')).toBeTruthy();
-    expect(screen.getByText('Rule hit')).toBeTruthy();
-    expect(screen.getByText(/\/app\.js, line 12/)).toBeTruthy();
+    expect(screen.getByText(/^Rule hit · \/app\.js, line 12/)).toBeTruthy();
     expect(screen.getByText('eval(x);')).toBeTruthy();
   });
 

@@ -69,10 +69,10 @@ export function SiteOverview({
       {worstPages.length > 0 && (
         <div>
           <SectionHeading>Pages needing attention</SectionHeading>
-          <Stack gap={6}>
+          <Stack gap="xs">
             {worstPages.map(({ path, summary: page }) => (
               <UnstyledButton key={path} onClick={() => onSelectPage(path)}>
-                <Paper className="overview-page" p="xs" radius="sm" withBorder>
+                <Paper className="card overview-page" p="xs">
                   <Group gap="sm" wrap="nowrap">
                     <SeverityBadge severity={page.worst!} />
                     <Text size="sm" style={{ flex: 1, wordBreak: 'break-all' }}>

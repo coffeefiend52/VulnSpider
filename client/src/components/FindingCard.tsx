@@ -1,9 +1,10 @@
-import { Accordion, Badge, Group, Stack, Text } from '@mantine/core';
+import { Accordion, Group, Stack, Text } from '@mantine/core';
 
 import type { CodeFinding, FindingType } from '../types';
 
 import { FindingTypeIcon } from '../utils/findingIcons';
 import { formatLines } from '../utils/lineRanges';
+import { plural } from '../utils/plural';
 import { sortBySeverity } from '../utils/severity';
 import { dismissedClass, useVerdict } from '../utils/verdicts';
 import { SectionLabel } from './Headings';
@@ -20,7 +21,7 @@ interface FindingCardProps {
 /** The kind of code a finding is in, with its icon. */
 function TypeLabel({ type }: { type: FindingType }) {
   return (
-    <Group component="span" gap={4} wrap="nowrap">
+    <Group component="span" gap="xxs" wrap="nowrap">
       <FindingTypeIcon aria-hidden size={14} style={{ flexShrink: 0 }} type={type} />
       {type}
     </Group>
@@ -45,7 +46,7 @@ export function FindingCard({ finding, value }: FindingCardProps) {
     >
       <Accordion.Control>
         {/* Leads with what's wrong; what and where the code is comes second. */}
-        <Stack gap={2}>
+        <Stack gap="xxs">
           <Group gap="xs" wrap="nowrap">
             {top && <SeverityBadge severity={top.severity} />}
             <Text fw={600} lineClamp={1} size="sm">
@@ -54,20 +55,17 @@ export function FindingCard({ finding, value }: FindingCardProps) {
           </Group>
           <Group gap="xs">
             <Text c="dimmed" component="div" size="xs">
-              <Group gap={4} wrap="nowrap">
+              <Group gap="xxs" wrap="nowrap">
                 {top && (
                   <>
                     <TypeLabel type={finding.type} /> ·
                   </>
                 )}
                 {location}
+                {others.length > 0 &&
+                  `${location ? ' · ' : ''}${plural(others.length, 'more issue')}`}
               </Group>
             </Text>
-            {others.length > 0 && (
-              <Badge color="gray" size="xs" variant="light">
-                +{others.length} more
-              </Badge>
-            )}
             <VerdictBadge fingerprint={finding.fingerprint} />
           </Group>
         </Stack>

@@ -19,7 +19,7 @@ function PathList({ label, paths }: { label: string; paths: string[] }) {
   return (
     <div>
       <SectionLabel>{label}</SectionLabel>
-      <Stack gap={2}>
+      <Stack gap="xxs">
         {paths.map((path, i) => (
           <Code key={i} style={{ wordBreak: 'break-all' }}>
             {path}
@@ -34,25 +34,22 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
   const allDisallowed = robotsTxt.rules.flatMap((r) => r.disallowed);
 
   return (
-    <Accordion radius="sm" variant="filled">
+    <Accordion classNames={{ item: 'card' }} variant="separated">
       <Accordion.Item value="robots">
         <Accordion.Control>
           <Group gap="xs">
             <Text fw={600} size="sm">
               Robots.txt
             </Text>
-            {robotsTxt.found ? (
-              <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
-                {plural(allDisallowed.length, 'disallowed path')}
-              </Badge>
-            ) : robotsTxt.unreachable ? (
+            {/* Only a failure gets a badge; the rest are plain facts. */}
+            {robotsTxt.unreachable ? (
               <Badge color={STATUS_COLORS.failed} size="xs" variant="light">
                 Unreachable
               </Badge>
             ) : (
-              <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
-                Not found
-              </Badge>
+              <Text c="dimmed" size="xs">
+                {robotsTxt.found ? plural(allDisallowed.length, 'disallowed path') : 'Not found'}
+              </Text>
             )}
           </Group>
         </Accordion.Control>
@@ -70,7 +67,7 @@ export function RobotsTxtPanel({ robotsTxt }: RobotsTxtPanelProps) {
           ) : (
             <Stack gap="xs">
               {robotsTxt.rules.map((group, i) => (
-                <Stack gap={4} key={i}>
+                <Stack gap="xxs" key={i}>
                   <Text fw={600} size="sm">
                     User-agent: <Code>{group.user_agent}</Code>
                     {group.user_agent.toLowerCase() === USER_AGENT_TOKEN && ' (this scanner)'}

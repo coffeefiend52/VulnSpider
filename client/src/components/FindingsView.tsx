@@ -39,7 +39,7 @@ function kb(chars: number) {
 /** A code finding as a card of its own, to sit among the header and cookie cards. */
 function StandaloneFinding({ finding }: { finding: CodeFinding }) {
   return (
-    <Accordion classNames={{ item: 'finding-accordion-item' }} variant="separated">
+    <Accordion classNames={{ item: 'card' }} variant="separated">
       <FindingCard finding={finding} value="finding" />
     </Accordion>
   );
@@ -188,11 +188,7 @@ export function FindingsView({ site }: FindingsViewProps) {
                 />
               )}
               {/* Keyed by filter, so an open card doesn't carry over to another list. */}
-              <Accordion
-                classNames={{ item: 'finding-accordion-item' }}
-                key={codeFilter}
-                variant="separated"
-              >
+              <Accordion classNames={{ item: 'card' }} key={codeFilter} variant="separated">
                 {shownFindings.map((finding, idx) => (
                   <FindingCard finding={finding} key={idx} value={String(idx)} />
                 ))}

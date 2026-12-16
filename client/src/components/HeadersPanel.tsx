@@ -1,8 +1,8 @@
-import { Badge, Code, Stack } from '@mantine/core';
+import { Code, Stack } from '@mantine/core';
 
 import type { HeaderFinding } from '../types';
 
-import { sortBySeverity, STATUS_COLORS } from '../utils/severity';
+import { sortBySeverity } from '../utils/severity';
 import { EmptyState } from './EmptyState';
 import { IssueCard } from './IssueCard';
 
@@ -29,17 +29,15 @@ export function HeaderCard({ finding }: { finding: HeaderFinding }) {
     <IssueCard
       description={finding.description}
       fingerprint={finding.fingerprint}
-      labels={
-        // A fact about the header, not a verdict: the severity says how bad it is.
-        <Badge color={STATUS_COLORS.neutral} size="xs" variant="light">
-          {finding.present ? 'Present' : 'Missing'}
-        </Badge>
-      }
+      // Whether it's there is a fact, not a verdict, so it's plain text.
       meta={
-        finding.value && (
+        finding.present ? (
           <>
-            Value: <Code>{finding.value}</Code>
+            Present{finding.value && ' · value '}
+            {finding.value && <Code>{finding.value}</Code>}
           </>
+        ) : (
+          'Missing'
         )
       }
       recommendation={finding.recommendation}

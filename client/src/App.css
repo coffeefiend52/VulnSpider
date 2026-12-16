@@ -51,6 +51,24 @@
   flex-shrink: 0;
 }
 
+/* Header links: plain text, with the current page in the accent on an
+   accent tint, with an accent line under it. */
+.header-nav {
+  display: flex;
+  gap: var(--mantine-spacing-xs);
+}
+
+/* Brighter than body text: the header is the one bar always on screen. */
+.header-link {
+  color: var(--mantine-color-white);
+}
+
+.header-link[aria-current='page'] {
+  color: var(--mantine-color-forest-1);
+  background: rgb(from var(--mantine-color-forest-5) r g b / 0.22);
+  box-shadow: inset 0 -2px 0 var(--brand-light);
+}
+
 /* Sits between the header and the content while a scan runs. */
 .scan-progress {
   flex-shrink: 0;
@@ -130,6 +148,34 @@
   --accent-color: var(--brand-light);
 }
 
+/* Severity badges: a stronger tint than Mantine's light variant, bright
+   text and a thin ring, all in the severity's colour. */
+.severity-badge {
+  background: rgb(from var(--severity-color) r g b / 0.22);
+  color: var(--severity-text);
+  box-shadow: inset 0 0 0 1px rgb(from var(--severity-color) r g b / 0.5);
+}
+.severity-badge[data-severity='critical'] {
+  --severity-color: var(--severity-critical);
+  --severity-text: var(--mantine-color-red-3);
+}
+.severity-badge[data-severity='high'] {
+  --severity-color: var(--severity-high);
+  --severity-text: var(--mantine-color-orange-3);
+}
+.severity-badge[data-severity='medium'] {
+  --severity-color: var(--severity-medium);
+  --severity-text: var(--mantine-color-yellow-3);
+}
+.severity-badge[data-severity='low'] {
+  --severity-color: var(--severity-low);
+  --severity-text: var(--mantine-color-blue-3);
+}
+.severity-badge[data-severity='info'] {
+  --severity-color: var(--severity-info);
+  --severity-text: var(--mantine-color-gray-3);
+}
+
 /* Page list cards */
 /* Page list cards are buttons, so they work from the keyboard. */
 .path-card {
@@ -200,12 +246,12 @@
   margin-bottom: 1rem;
 }
 
-/* Finding and issue cards */
-.finding-accordion-item,
-.issue-card {
+/* The one card style, for every box of content: issues, findings, site
+   checks, checklist items. A card with a severity also has the .accent edge. */
+.card {
   background: var(--surface-card);
   border: 1px solid var(--border);
-  border-left-width: 4px;
+  border-radius: var(--mantine-radius-md);
 }
 
 /* Vulnerabilities inside a finding, set against the card they sit in. */

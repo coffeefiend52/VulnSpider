@@ -42,6 +42,7 @@ export function IssueCard({
 }: IssueCardProps) {
   const verdict = useVerdict(fingerprint);
   const className = [
+    'card',
     'issue-card',
     'accent',
     `accent-${severity}`,
@@ -52,8 +53,8 @@ export function IssueCard({
     .join(' ');
 
   return (
-    <Paper className={className} p="sm" radius="sm">
-      <Stack gap={6}>
+    <Paper className={className} p="sm">
+      <Stack gap="xs">
         {/* Severity first, as in finding titles and on the checklist. */}
         <Group gap="xs">
           <SeverityBadge severity={severity} />

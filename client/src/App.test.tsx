@@ -371,7 +371,7 @@ describe('App saved scans', () => {
     renderApp();
     await screen.findByRole('heading', { name: '/first' });
 
-    const nav = screen.getByRole('navigation');
+    const nav = screen.getByRole('navigation', { name: 'Scanned pages' });
     const text = nav.textContent ?? '';
     expect(text.indexOf('/second')).toBeLessThan(text.indexOf('/first'));
 

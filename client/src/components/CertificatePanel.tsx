@@ -77,7 +77,7 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
   const issuer = commonName(report.issuer);
 
   return (
-    <Accordion radius="sm" variant="filled">
+    <Accordion classNames={{ item: 'card' }} variant="separated">
       <Accordion.Item value="certificate">
         <Accordion.Control>
           <Group gap="xs">
@@ -101,14 +101,14 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
               )}
             </Stack>
           ) : (
-            <Stack gap={4}>
+            <Stack gap="xxs">
               {subject && <Row label="Subject" value={subject} />}
               {issuer && <Row label="Issuer" value={issuer} />}
               {report.expires_at && (
                 <Row label="Expires" value={new Date(report.expires_at).toLocaleDateString()} />
               )}
               {issues.map((issue, i) => (
-                <Group align="flex-start" c="yellow.5" gap={4} key={i} wrap="nowrap">
+                <Group align="flex-start" c="yellow.5" gap="xxs" key={i} wrap="nowrap">
                   <IconAlertTriangle
                     aria-hidden
                     size={14}

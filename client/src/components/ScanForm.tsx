@@ -107,7 +107,7 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
       <Paper className="form-card" p="xl" radius="md">
         <Stack gap="md">
           <div>
-            <PageTitle mb={4}>Scan a website</PageTitle>
+            <PageTitle mb="xxs">Scan a website</PageTitle>
             <Text c="dimmed" size="sm">
               Enter a URL to crawl and analyse for security vulnerabilities.
             </Text>
@@ -142,7 +142,7 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
                   size="sm"
                   value={maxPages}
                 />
-                <Stack gap={4}>
+                <Stack gap="xxs">
                   <NumberInput
                     label="Max depth"
                     max={20}

@@ -1,10 +1,11 @@
-import { Badge, Card, Group, Text } from '@mantine/core';
+import { Card, Group, Text } from '@mantine/core';
 import { IconAlertTriangle, IconFileText } from '@tabler/icons-react';
 
 import type { Site } from '../types';
 
 import { plural } from '../utils/plural';
-import { pageStatus, SEVERITY_COLORS, type SiteIssueSummary } from '../utils/severity';
+import { pageStatus, type SiteIssueSummary } from '../utils/severity';
+import { SeverityBadge } from './SeverityBadge';
 
 interface PathCardProps {
   isSelected: boolean;
@@ -24,7 +25,7 @@ export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) 
       radius="md"
       type="button"
     >
-      <Group gap="xs" mb={4} wrap="nowrap">
+      <Group gap="xs" mb="xxs" wrap="nowrap">
         <IconFileText size={14} style={{ flexShrink: 0 }} />
         <Text fw={600} size="sm" style={{ wordBreak: 'break-all' }}>
           {site.path}
@@ -39,7 +40,7 @@ export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) 
         </Text>
       )}
       {summary.errors > 0 && (
-        <Group c="yellow.5" gap={4} wrap="nowrap">
+        <Group c="yellow.5" gap="xxs" wrap="nowrap">
           <IconAlertTriangle aria-hidden size={12} style={{ flexShrink: 0 }} />
           <Text inherit size="xs">
             {plural(summary.errors, 'analysis error')}
@@ -47,9 +48,9 @@ export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) 
         </Group>
       )}
       {summary.worst && (
-        <Badge color={SEVERITY_COLORS[summary.worst]} mt={4} size="xs" variant="light">
-          {summary.worst.toUpperCase()}
-        </Badge>
+        <Group mt="xxs">
+          <SeverityBadge severity={summary.worst} size="xs" />
+        </Group>
       )}
     </Card>
   );

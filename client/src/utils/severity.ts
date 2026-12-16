@@ -36,6 +36,15 @@ export const STATUS_COLORS = {
   warning: 'yellow',
 } as const;
 
+/** How each severity is written wherever it's shown. */
+export const SEVERITY_LABELS: Record<SeverityLevel, string> = {
+  critical: 'Critical',
+  high: 'High',
+  info: 'Info',
+  low: 'Low',
+  medium: 'Medium',
+};
+
 export function severityRank(severity: SeverityLevel): number {
   return SEVERITY_ORDER.indexOf(severity);
 }
