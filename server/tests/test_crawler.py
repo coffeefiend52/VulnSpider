@@ -27,6 +27,39 @@ def _no_llm(monkeypatch):
     )
 
 
+class TestCustomHeadersInRequests:
+    def test_page_and_script_requests_send_them_for_the_origin_only(self, monkeypatch):
+        _no_llm(monkeypatch)
+        calls = []
+
+        def fake_safe_get(url, headers=None, origin_headers=None, timeout=None):
+            calls.append((url, headers, origin_headers))
+            if url.endswith(".js"):
+                return _fake_response("x()", url=url)
+            return _fake_response(
+                '<script src="/app.js"></script>', {"Content-Type": "text/html"}
+            )
+
+        monkeypatch.setattr(crawler_module, "safe_get", fake_safe_get)
+
+        crawler_module.process_page(
+            "https://example.com/", headers={"Authorization": "Bearer t"}
+        )
+
+        assert calls == [
+            (
+                "https://example.com/",
+                crawler_module.DEFAULT_HEADERS,
+                {"Authorization": "Bearer t"},
+            ),
+            (
+                "https://example.com/app.js",
+                crawler_module.DEFAULT_HEADERS,
+                {"Authorization": "Bearer t"},
+            ),
+        ]
+
+
 class TestProcessPageErrorSurfacing:
     def test_html_scan_error_is_recorded_instead_of_dropped(self, monkeypatch):
         monkeypatch.setattr(

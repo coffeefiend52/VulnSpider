@@ -27,6 +27,7 @@ describe('savedOptions', () => {
     expect(
       savedOptions({ ...scan, options: { ...scan.options, url: 'https://example.com/a' } }),
     ).toEqual({
+      headers: [],
       maxDepth: 2,
       maxPages: 5,
       model: 'm',
@@ -40,5 +41,17 @@ describe('savedOptions', () => {
 
     expect(options.url).toBe('https://example.com');
     expect(options.maxDepth).toBe('');
+  });
+
+  it('brings back custom header names, without values, to be filled in again', () => {
+    const options = savedOptions({
+      ...scan,
+      options: { ...scan.options, header_names: ['Authorization', 7, 'X-Tenant'] },
+    });
+
+    expect(options.headers.map(({ name, value }) => ({ name, value }))).toEqual([
+      { name: 'Authorization', value: '' },
+      { name: 'X-Tenant', value: '' },
+    ]);
   });
 });

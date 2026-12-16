@@ -26,6 +26,7 @@ function sseResponse(sseText: string) {
 }
 
 const OPTIONS = {
+  headers: [],
   maxDepth: '' as const,
   maxPages: 10,
   model: 'qwen2.5-coder:7b',
@@ -74,6 +75,27 @@ describe('useScan', () => {
     const [calledUrl] = fetchMock.mock.calls[0];
     expect(calledUrl).toMatch(/\/crawl$/);
     expect(calledUrl).not.toMatch(/\/crawl\/stream$/);
+  });
+
+  it('sends the custom headers, leaving out empty rows', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse(DONE));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useScan());
+
+    await act(async () => {
+      await result.current.startScan({
+        ...OPTIONS,
+        headers: [
+          { id: 1, name: ' Authorization ', value: 'Bearer t ' },
+          { id: 2, name: '', value: '' },
+        ],
+      });
+    });
+
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as {
+      headers: Record<string, string>;
+    };
+    expect(body.headers).toEqual({ Authorization: 'Bearer t' });
   });
 
   it('streams page events into scanData as they arrive', async () => {

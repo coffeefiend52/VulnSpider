@@ -16,6 +16,8 @@ import { SkippedPagesPanel } from './SkippedPagesPanel';
 const TOP_PAGES = 5;
 
 interface SiteOverviewProps {
+  /** Names of the custom headers the scan sent, if any. */
+  headerNames?: string[];
   onSelectPage: (path: string) => void;
   /** The scan is still going, so the site-wide checks may yet arrive. */
   running: boolean;
@@ -25,7 +27,13 @@ interface SiteOverviewProps {
 }
 
 /** The whole scan at a glance, and the checks that apply to the site rather than a page. */
-export function SiteOverview({ onSelectPage, running, scanData, url }: SiteOverviewProps) {
+export function SiteOverview({
+  headerNames = [],
+  onSelectPage,
+  running,
+  scanData,
+  url,
+}: SiteOverviewProps) {
   const verdicts = useContext(VerdictContext);
   const summary = summarizeSites(scanData.sites, verdicts);
 
@@ -47,6 +55,12 @@ export function SiteOverview({ onSelectPage, running, scanData, url }: SiteOverv
           {url ? `${url} · ` : ''}
           {plural(scanData.sites.length, 'page')} scanned
         </Text>
+        {headerNames.length > 0 && (
+          // Results with credentials can differ from a visitor's, so say so.
+          <Text c="dimmed" size="sm">
+            With custom headers: {headerNames.join(', ')}
+          </Text>
+        )}
       </div>
 
       <IssueSummary summary={summary} />

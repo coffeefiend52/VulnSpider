@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 # ai-web-crawler-security"). The User-Agent header sent is built from it.
 USER_AGENT_TOKEN = "ai-web-crawler-security"
 
+# Sent with every request the crawler makes. A user's own headers for the
+# site (which may override these) are added only on the site's origin.
+DEFAULT_HEADERS = {"User-Agent": f"{USER_AGENT_TOKEN}/1.0 (security scanner)"}
+
 
 def _not_found(unreachable: bool = False) -> dict:
     return {
@@ -54,6 +58,9 @@ def fetch_robots_txt(
     """
     Fetch and parse /robots.txt from *base_url*.
 
+    *headers* are the user's own for the site (e.g. credentials): sent only
+    to *base_url*'s origin, on top of DEFAULT_HEADERS.
+
     Returns a dict with:
       - found         (bool)        : whether the file was present and readable
       - raw           (str|None)    : raw file content
@@ -68,7 +75,9 @@ def fetch_robots_txt(
     """
     url = base_url.rstrip("/") + "/robots.txt"
     try:
-        response = safe_get(url, headers=headers, timeout=10)
+        response = safe_get(
+            url, headers=DEFAULT_HEADERS, origin_headers=headers, timeout=10
+        )
         response.raise_for_status()
     except requests.RequestException as e:
         unreachable = _is_unreachable(e)

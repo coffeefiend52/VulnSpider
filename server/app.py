@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import threading
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -171,10 +172,72 @@ def session_status():
     return jsonify(_session_payload(g.user["username"])), 200
 
 
+MAX_CUSTOM_HEADERS = 20
+MAX_HEADER_NAME_LENGTH = 100
+MAX_HEADER_VALUE_LENGTH = 8192
+
+# A header name is an RFC 9110 token.
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+# Visible characters, spaces and tabs, not starting or ending with either:
+# a line break would let a value add headers of its own.
+_HEADER_VALUE = re.compile(
+    r"(?:[^\x00-\x20\x7f](?:[^\x00-\x08\x0a-\x1f\x7f]*[^\x00-\x20\x7f])?)?"
+)
+
+# Headers that decide how a request is framed or routed rather than what it
+# asks the site, which the HTTP library sets itself. Host in particular is
+# where the connection, pinned to the checked address, says it's going.
+FORBIDDEN_HEADERS = frozenset(
+    {
+        "connection",
+        "content-length",
+        "expect",
+        "host",
+        "keep-alive",
+        "proxy-authorization",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+    }
+)
+
+
+def _validate_custom_headers(headers: dict) -> None:
+    """Raise ValidationError unless *headers* can be sent as they are."""
+    if len(headers) > MAX_CUSTOM_HEADERS:
+        raise ValidationError(f"At most {MAX_CUSTOM_HEADERS} custom headers")
+    seen = set()
+    for name, value in headers.items():
+        if len(name) > MAX_HEADER_NAME_LENGTH or not _HEADER_NAME.fullmatch(name):
+            raise ValidationError(f"{name!r} isn't a valid header name")
+        if name.lower() in FORBIDDEN_HEADERS:
+            raise ValidationError(f"{name} is set by the scanner and can't be changed")
+        if name.lower() in seen:
+            raise ValidationError(f"{name} is given more than once")
+        seen.add(name.lower())
+        if len(value) > MAX_HEADER_VALUE_LENGTH:
+            raise ValidationError(
+                f"{name}'s value is longer than {MAX_HEADER_VALUE_LENGTH} characters"
+            )
+        if not _HEADER_VALUE.fullmatch(value):
+            raise ValidationError(
+                f"{name}'s value can't contain line breaks or control characters, "
+                "or start or end with a space"
+            )
+
+
 class CrawlRequestSchema(Schema):
     url = fields.URL(required=True)
-    # Values go straight into outgoing request headers, so they must be strings.
-    headers = fields.Dict(keys=fields.Str(), load_default=dict, values=fields.Str())
+    # The user's own headers for the site (e.g. credentials), sent only to its
+    # origin (crawler.url_utils.safe_get) and never saved.
+    headers = fields.Dict(
+        keys=fields.Str(),
+        load_default=dict,
+        validate=_validate_custom_headers,
+        values=fields.Str(),
+    )
     max_pages = fields.Int(load_default=50, validate=validate.Range(max=200, min=1))
     max_depth = fields.Int(
         allow_none=True, load_default=None, validate=validate.Range(max=20, min=1)
@@ -253,8 +316,10 @@ def crawl():
         return jsonify({"error": {"model": [message]}}), 400
     params["model"] = model
 
-    # Request headers (which may carry credentials) are deliberately left out.
+    # Custom header values may be credentials, so only their names are saved:
+    # enough to see a scan ran signed in, and to fill the names in again.
     options = {
+        "header_names": list(params["headers"]),
         "max_depth": params["max_depth"],
         "max_pages": params["max_pages"],
         "model": params["model"],

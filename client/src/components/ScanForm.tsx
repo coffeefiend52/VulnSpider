@@ -1,6 +1,7 @@
 import {
   Button,
   Checkbox,
+  Divider,
   Group,
   NumberInput,
   Paper,
@@ -17,6 +18,8 @@ import type { ScanOptions } from '../hooks/useScan';
 import type { ModelsResponse } from '../types';
 
 import { apiFetch, describeApiError } from '../api';
+import { type HeaderRow, validateHeaderRows } from '../utils/customHeaders';
+import { CustomHeadersInput } from './CustomHeadersInput';
 
 interface ScanFormProps {
   /** Values to start with, e.g. those of a scan that just failed. */
@@ -35,6 +38,17 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<null | string>(null);
+  const [headerRows, setHeaderRows] = useState<HeaderRow[]>(initialOptions?.headers ?? []);
+  // Header mistakes show once a scan is tried, not while rows are half-typed.
+  const [showHeaderErrors, setShowHeaderErrors] = useState(false);
+  const headerErrors = validateHeaderRows(headerRows);
+
+  let targetHost: null | string = null;
+  try {
+    targetHost = new URL(url.trim()).host || null;
+  } catch {
+    // Not a full URL yet.
+  }
 
   useEffect(() => {
     let ignore = false;
@@ -72,8 +86,19 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (headerErrors.size > 0) {
+      setShowHeaderErrors(true);
+      return;
+    }
     if (url.trim()) {
-      onScan({ maxDepth, maxPages, model: selectedModel, respectRobots, url: url.trim() });
+      onScan({
+        headers: headerRows,
+        maxDepth,
+        maxPages,
+        model: selectedModel,
+        respectRobots,
+        url: url.trim(),
+      });
     }
   };
 
@@ -155,6 +180,13 @@ export function ScanForm({ initialOptions, onScan }: ScanFormProps) {
                 label="Respect robots.txt"
                 onChange={(e) => setRespectRobots(e.currentTarget.checked)}
                 size="sm"
+              />
+              <Divider />
+              <CustomHeadersInput
+                errors={showHeaderErrors ? headerErrors : new Map()}
+                onChange={setHeaderRows}
+                rows={headerRows}
+                targetHost={targetHost}
               />
             </Stack>
           </form>

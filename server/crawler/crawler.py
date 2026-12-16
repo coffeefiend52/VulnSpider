@@ -15,15 +15,11 @@ from analysis.code_analysis import OLLAMA_MODEL, scan_code_for_vulnerabilities
 from analysis.cookie_analysis import analyze_cookies_from_response
 from analysis.header_analysis import analyze_headers
 from analysis.prefilter_rules import HTML, JS, run_rules
-from crawler.robots_utils import USER_AGENT_TOKEN, fetch_robots_txt, is_allowed
+from crawler.robots_utils import DEFAULT_HEADERS, fetch_robots_txt, is_allowed
 from crawler.ssl_utils import get_ssl_certificate
 from crawler.url_utils import categorize_url, safe_get
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_HEADERS = {
-    "User-Agent": f"{USER_AGENT_TOKEN}/1.0 (security scanner)",
-}
 
 # Crawl-delay is honoured up to this many seconds; a larger value would stall
 # a scan for hours, so it's capped (and the cap is logged).
@@ -151,8 +147,9 @@ _NO_THROTTLE = RequestThrottle()
 
 
 def _throttled_get(url, headers, throttle):
+    """GET *url*; *headers* are the user's own for the site, sent only on its origin."""
     (throttle or _NO_THROTTLE).wait()
-    return safe_get(url, headers=headers, timeout=10)
+    return safe_get(url, headers=DEFAULT_HEADERS, origin_headers=headers, timeout=10)
 
 
 def _scan_script(url, headers, model, cancelled=None, throttle=None):
@@ -392,8 +389,10 @@ def crawl_website_stream(
     # queued pages would keep the model busy, and the next scan waiting.
     cancelled = threading.Event()
 
-    # Merge caller-supplied headers with the default User-Agent
-    merged_headers = {**_DEFAULT_HEADERS, **(headers or {})}
+    # The user's own headers (e.g. credentials) for the site. Every request
+    # adds DEFAULT_HEADERS, and sends these only while it stays on the
+    # site's origin (url_utils.safe_get), never to where a redirect leads.
+    site_headers = dict(headers or {})
 
     # Retrieve SSL certificate if HTTPS
     certificate = None
@@ -403,7 +402,7 @@ def crawl_website_stream(
         )
 
     # Fetch and parse robots.txt at crawl start
-    robots_txt = fetch_robots_txt(base_url, headers=merged_headers)
+    robots_txt = fetch_robots_txt(base_url, headers=site_headers)
 
     robots_unreachable = respect_robots and robots_txt.get("unreachable", False)
     robots_block_message = (
@@ -449,7 +448,7 @@ def crawl_website_stream(
                     process_page,
                     url,
                     cancelled=cancelled,
-                    headers=merged_headers,
+                    headers=site_headers,
                     model=model,
                     scan_cache=scan_cache,
                     throttle=throttle,

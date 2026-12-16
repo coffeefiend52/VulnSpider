@@ -159,7 +159,16 @@ class _RecordingHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.received.append((self.path, self.headers.get("Host")))
-        status, headers, body = self.routes.get(self.path, (404, {}, b""))
+        self.server.secrets.append(
+            (self.headers.get("Host"), self.headers.get("X-Secret"))
+        )
+        port = self.server.server_address[1]
+        # Redirects to this same server under another name, or the same one.
+        to = {"/to-other": "other.test", "/to-same": "site.test"}.get(self.path)
+        if to:
+            status, headers, body = 302, {"Location": f"http://{to}:{port}/"}, b""
+        else:
+            status, headers, body = self.routes.get(self.path, (404, {}, b""))
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
@@ -176,6 +185,8 @@ def local_server():
     """A real HTTP server on 127.0.0.1, standing in for an internal service."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingHandler)
     server.received = []
+    # (Host, X-Secret header) of each request.
+    server.secrets = []
     thread = threading.Thread(daemon=True, target=server.serve_forever)
     thread.start()
     yield server
@@ -289,6 +300,65 @@ class TestSafeGetPinning:
         assert safe_get(f"http://site.test:{port}/").status_code == 200
 
 
+class TestOriginHeaders:
+    """A user's headers for the target (e.g. credentials) mustn't follow a
+    redirect to another host, as plain headers do."""
+
+    SECRET = {"X-Secret": "s3cret"}
+
+    def _get(self, monkeypatch, local_server, path):
+        _allow_loopback_as_public(monkeypatch)
+        _scripted_resolver(monkeypatch, ["127.0.0.1"])
+        port = local_server.server_address[1]
+        safe_get(
+            f"http://site.test:{port}{path}",
+            headers={"User-Agent": "scanner"},
+            origin_headers=self.SECRET,
+        )
+        return port
+
+    def test_dropped_when_a_redirect_leaves_the_origin(self, monkeypatch, local_server):
+        port = self._get(monkeypatch, local_server, "/to-other")
+
+        assert local_server.secrets == [
+            (f"site.test:{port}", "s3cret"),
+            (f"other.test:{port}", None),
+        ]
+
+    def test_kept_on_a_redirect_within_the_origin(self, monkeypatch, local_server):
+        port = self._get(monkeypatch, local_server, "/to-same")
+
+        assert local_server.secrets == [
+            (f"site.test:{port}", "s3cret"),
+            (f"site.test:{port}", "s3cret"),
+        ]
+
+    @pytest.mark.parametrize(
+        "url,kept",
+        [
+            ("https://site.test/b", True),
+            ("https://site.test:443/b", True),
+            ("http://site.test/b", False),  # downgraded to plain http
+            ("https://site.test:8443/b", False),
+            ("https://other.test/b", False),
+            ("https://sub.site.test/b", False),
+        ],
+    )
+    def test_what_counts_as_the_same_origin(self, url, kept):
+        assert url_utils._stays_on_origin("https://site.test/a", url) is kept
+
+    def test_an_http_to_https_upgrade_keeps_them(self):
+        assert url_utils._stays_on_origin("http://site.test/", "https://site.test/")
+        assert not url_utils._stays_on_origin(
+            "http://site.test:8080/", "https://site.test/"
+        )
+
+    def test_they_override_plain_headers_of_the_same_name(self):
+        merged = url_utils._merge_headers({"User-Agent": "a"}, {"user-agent": "b"})
+
+        assert dict(merged) == {"user-agent": "b"}
+
+
 _SELF_SIGNED = Path(__file__).parent / "fixtures" / "self_signed.pem"
 
 
@@ -297,6 +367,7 @@ def self_signed_server():
     """A local HTTPS server with a self-signed certificate for site.test."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingHandler)
     server.received = []
+    server.secrets = []
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(_SELF_SIGNED)
     server.socket = context.wrap_socket(server.socket, server_side=True)

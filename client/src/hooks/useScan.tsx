@@ -16,12 +16,18 @@ import type {
 } from '../types';
 
 import { apiFetch, describeApiError } from '../api';
+import { type HeaderRow, headersForRequest } from '../utils/customHeaders';
 import { plural } from '../utils/plural';
 import { applyResults, EMPTY_SCAN, savedOptions } from '../utils/scanResults';
 
 type SseEvent = SseDoneEvent | SseErrorEvent | SsePageEvent | SseSkippedEvent | SseStartedEvent;
 
 export interface ScanOptions {
+  /**
+   * Added to every request to the site. Values are kept only in memory, to
+   * refill the form after a failed scan; a saved scan has names alone.
+   */
+  headers: HeaderRow[];
   /** '' for no depth limit. */
   maxDepth: '' | number;
   maxPages: number;
@@ -120,7 +126,7 @@ export function useScan() {
   }, []);
 
   const startScan = async (options: ScanOptions) => {
-    const { maxDepth, maxPages, model, respectRobots, url } = options;
+    const { headers, maxDepth, maxPages, model, respectRobots, url } = options;
     const controller = takeOver(controllerRef);
     const { signal } = controller;
 
@@ -155,6 +161,7 @@ export function useScan() {
     try {
       const response = await apiFetch('/crawl', {
         body: JSON.stringify({
+          headers: headersForRequest(headers),
           max_pages: maxPages,
           model,
           respect_robots: respectRobots,

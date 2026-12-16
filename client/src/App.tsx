@@ -403,6 +403,8 @@ function App() {
     setNavOpen(false);
   };
 
+  const headersInUse = (lastOptions?.headers ?? []).map((row) => row.name.trim()).filter(Boolean);
+
   let pageUrl: null | string = null;
   try {
     pageUrl = lastOptions?.url ? new URL(selectedPath, lastOptions.url).href : null;
@@ -549,6 +551,7 @@ function App() {
         {showOverview ? (
           <main className="app-main">
             <SiteOverview
+              headerNames={headersInUse}
               onSelectPage={selectPage}
               running={loading}
               scanData={scanData}

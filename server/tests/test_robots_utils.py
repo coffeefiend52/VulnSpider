@@ -138,7 +138,7 @@ class TestFetchStatus:
     """RFC 9309 2.3.1: 4xx means no robots.txt; 5xx or no answer, unreachable."""
 
     def _fetch(self, monkeypatch, outcome):
-        def fake_safe_get(url, headers=None, timeout=None):
+        def fake_safe_get(url, headers=None, origin_headers=None, timeout=None):
             if isinstance(outcome, Exception):
                 raise outcome
             response = requests.Response()

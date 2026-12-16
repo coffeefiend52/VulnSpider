@@ -182,7 +182,33 @@ def _new_session() -> requests.Session:
     return session
 
 
-def safe_get(url, headers=None, max_redirects=10, timeout=10):
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _merge_headers(headers, overrides):
+    """*headers* with *overrides* on top, matching names case-insensitively."""
+    merged = requests.structures.CaseInsensitiveDict(headers or {})
+    merged.update(overrides or {})
+    return merged
+
+
+def _stays_on_origin(original: str, url: str) -> bool:
+    """Whether *url* is on *original*'s origin, so may get its credentials.
+
+    The same host, scheme and port; or, as requests allows for its own auth
+    headers, the same host upgraded from http on port 80 to https on 443.
+    """
+    a, b = urlparse(original), urlparse(url)
+    if a.hostname is None or a.hostname != b.hostname:
+        return False
+    a_port = a.port or _DEFAULT_PORTS.get(a.scheme)
+    b_port = b.port or _DEFAULT_PORTS.get(b.scheme)
+    if (a.scheme, a_port) == (b.scheme, b_port):
+        return True
+    return (a.scheme, a_port, b.scheme, b_port) == ("http", 80, "https", 443)
+
+
+def safe_get(url, headers=None, origin_headers=None, max_redirects=10, timeout=10):
     """
     Drop-in replacement for requests.get() that can only reach public
     addresses (and ALLOWED_TARGET_NETWORKS), on every hop, redirects included.
@@ -190,20 +216,29 @@ def safe_get(url, headers=None, max_redirects=10, timeout=10):
     Redirects are followed here rather than by requests, so each Location's
     scheme is checked before following it. The address check itself happens
     in PinnedAdapter, when each connection is opened.
+
+    *headers* go with every request. *origin_headers*, e.g. credentials the
+    user gave for the site being scanned, go only to *url*'s origin: they're
+    dropped for good at the first redirect that leaves it, so a site can't
+    redirect them to another host. They win over *headers* of the same name.
     """
     # A fresh session per call, so cookies set by one scanned site (or one
     # user's crawl) never ride along on another's requests.
     session = _new_session()
+    start_url = url
+    private = dict(origin_headers or {})
     for _ in range(max_redirects + 1):
         scheme = urlparse(url).scheme
         if scheme not in ("http", "https"):
             raise requests.exceptions.InvalidURL(
                 f"Request to disallowed scheme blocked: {scheme}"
             )
+        if private and not _stays_on_origin(start_url, url):
+            private = {}
         response = session.get(
             url,
             allow_redirects=False,
-            headers=headers,
+            headers=_merge_headers(headers, private),
             timeout=timeout,
             # Scan targets (CTF machines especially) often use self-signed
             # or expired certificates; refusing them would make the site

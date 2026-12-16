@@ -1,6 +1,8 @@
 import type { ScanOptions } from '../hooks/useScan';
 import type { ScanData, ScanResults, ScanSummary } from '../types';
 
+import { newHeaderRow } from './customHeaders';
+
 export const EMPTY_SCAN: ScanData = {
   certificate: null,
   pagesNotVisited: null,
@@ -29,7 +31,13 @@ export function applyResults(prev: ScanData, results: ScanResults): ScanData {
 /** The options a saved scan ran with, as the scan form takes them. */
 export function savedOptions(scan: ScanSummary): ScanOptions {
   const { options } = scan;
+  // Only names are saved (values may be credentials), so they come back to be
+  // filled in again.
+  const headerNames = Array.isArray(options.header_names)
+    ? options.header_names.filter((name): name is string => typeof name === 'string')
+    : [];
   return {
+    headers: headerNames.map((name) => newHeaderRow(name)),
     maxDepth: typeof options.max_depth === 'number' ? options.max_depth : '',
     maxPages: typeof options.max_pages === 'number' ? options.max_pages : 50,
     model: typeof options.model === 'string' ? options.model : '',

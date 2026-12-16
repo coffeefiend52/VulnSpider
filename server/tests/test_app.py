@@ -278,10 +278,64 @@ class TestCrawlRequestValidation:
         assert response.status_code == 400
         assert field in response.get_json()["error"]
 
+    @pytest.mark.parametrize(
+        "headers,message",
+        [
+            ({"Bad Name": "x"}, "isn't a valid header name"),
+            ({"X:Colon": "x"}, "isn't a valid header name"),
+            ({"Host": "internal.example"}, "set by the scanner"),
+            ({"transfer-encoding": "chunked"}, "set by the scanner"),
+            ({"X-Token": "a", "x-token": "b"}, "more than once"),
+            ({"X-Token": "a\r\nX-Injected: 1"}, "line breaks"),
+            ({"X-Token": " padded"}, "start or end with a space"),
+            ({"X-Token": "x" * 8193}, "longer than"),
+            ({f"X-{i}": "v" for i in range(21)}, "At most 20"),
+        ],
+    )
+    def test_unsendable_custom_headers_are_rejected(self, client, headers, message):
+        response = client.post(
+            "/crawl", json={"headers": headers, "url": "https://example.com"}
+        )
+
+        assert response.status_code == 400
+        (error,) = response.get_json()["error"]["headers"]
+        assert message in error
+
     def test_non_json_body_is_a_400_not_a_415(self, client):
         response = client.post("/crawl", content_type="text/plain", data="url=x")
 
         assert response.status_code == 400
+
+
+class TestCustomHeaders:
+    def test_headers_reach_the_crawl_but_only_their_names_are_saved(
+        self, client, monkeypatch
+    ):
+        passed = []
+
+        def fake_crawl_website_stream(url, base_url, **kwargs):
+            passed.append(kwargs["headers"])
+            yield {
+                "certificate": None,
+                "pages_not_visited": 0,
+                "robots_txt": None,
+                "type": "done",
+            }
+
+        monkeypatch.setattr(
+            app_module, "crawl_website_stream", fake_crawl_website_stream
+        )
+        headers = {"Authorization": "Bearer s3cret", "X-Tenant": "blue"}
+
+        client.post(
+            "/crawl", json={"headers": headers, "url": "https://ctf.example"}
+        ).get_data()
+
+        assert passed == [headers]
+        target_id = client.get("/targets").get_json()["targets"][0]["id"]
+        (scan,) = client.get(f"/targets/{target_id}/scans").get_json()["scans"]
+        assert scan["options"]["header_names"] == ["Authorization", "X-Tenant"]
+        assert "s3cret" not in json.dumps(scan)
 
 
 class TestChecklistPatchValidation:
