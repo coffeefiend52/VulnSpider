@@ -208,7 +208,7 @@ def _stays_on_origin(original: str, url: str) -> bool:
     return (a.scheme, a_port, b.scheme, b_port) == ("http", 80, "https", 443)
 
 
-def safe_get(url, headers=None, origin_headers=None, max_redirects=10, timeout=10):
+def safe_get(url, headers=None, max_redirects=10, origin_headers=None, timeout=10):
     """
     Drop-in replacement for requests.get() that can only reach public
     addresses (and ALLOWED_TARGET_NETWORKS), on every hop, redirects included.

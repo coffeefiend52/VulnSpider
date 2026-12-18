@@ -14,6 +14,10 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Node 25+ has its own localStorage, which hides jsdom's and, with no
+    // --localstorage-file, is undefined. Turned off, so the tests get jsdom's
+    // on every Node version (CI runs the current LTS).
+    execArgv: ['--no-experimental-webstorage'],
     globals: true,
     setupFiles: ['./src/test-setup.ts'],
   }
