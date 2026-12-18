@@ -108,7 +108,13 @@ export function CertificatePanel({ certificate }: CertificatePanelProps) {
                 <Row label="Expires" value={new Date(report.expires_at).toLocaleDateString()} />
               )}
               {issues.map((issue, i) => (
-                <Group align="flex-start" c="yellow.5" gap="xxs" key={i} wrap="nowrap">
+                <Group
+                  align="flex-start"
+                  c="var(--mantine-color-yellow-text)"
+                  gap="xxs"
+                  key={i}
+                  wrap="nowrap"
+                >
                   <IconAlertTriangle
                     aria-hidden
                     size={14}

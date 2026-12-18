@@ -44,6 +44,7 @@ import { checkSession, logout, UNAUTHORIZED_EVENT } from './api';
 import { AuthPage } from './components/AuthPage';
 import { ChecklistPage } from './components/ChecklistPage';
 import { CodeView } from './components/CodeView';
+import { ColorSchemeToggle } from './components/ColorSchemeToggle';
 import { FindingsView } from './components/FindingsView';
 import { PageTitle } from './components/Headings';
 import { PathCard } from './components/PathCard';
@@ -268,51 +269,54 @@ function App() {
             Web vulnerability scanner
           </Title>
         </Group>
-        {authState === 'signed-in' && (
-          <Group gap="xs" wrap="nowrap">
-            {/* Where you are, not something to act on, so links rather than
+        <Group gap="xs" wrap="nowrap">
+          {authState === 'signed-in' && (
+            <>
+              {/* Where you are, not something to act on, so links rather than
                 filled buttons: the accent is kept for actions. */}
-            <nav aria-label="Main" className="header-nav">
+              <nav aria-label="Main" className="header-nav">
+                <Button
+                  aria-current={page === 'scan' ? 'page' : undefined}
+                  className="header-link"
+                  color="gray"
+                  leftSection={<IconSearch size={16} />}
+                  onClick={showScanPage}
+                  size="sm"
+                  variant="subtle"
+                >
+                  Scan
+                </Button>
+                <Button
+                  aria-current={page === 'checklist' ? 'page' : undefined}
+                  className="header-link"
+                  color="gray"
+                  leftSection={<IconCheckbox size={16} />}
+                  onClick={() => setPage('checklist')}
+                  size="sm"
+                  variant="subtle"
+                >
+                  Checklist
+                </Button>
+              </nav>
+              <Divider orientation="vertical" visibleFrom="sm" />
+              <Text c="dimmed" size="sm" visibleFrom="sm">
+                {username}
+              </Text>
               <Button
-                aria-current={page === 'scan' ? 'page' : undefined}
+                aria-label="Sign out"
                 className="header-link"
                 color="gray"
-                leftSection={<IconSearch size={16} />}
-                onClick={showScanPage}
+                leftSection={<IconLogout size={16} />}
+                onClick={() => void handleLogout()}
                 size="sm"
                 variant="subtle"
               >
-                Scan
+                Sign out
               </Button>
-              <Button
-                aria-current={page === 'checklist' ? 'page' : undefined}
-                className="header-link"
-                color="gray"
-                leftSection={<IconCheckbox size={16} />}
-                onClick={() => setPage('checklist')}
-                size="sm"
-                variant="subtle"
-              >
-                Checklist
-              </Button>
-            </nav>
-            <Divider orientation="vertical" visibleFrom="sm" />
-            <Text c="dimmed" size="sm" visibleFrom="sm">
-              {username}
-            </Text>
-            <Button
-              aria-label="Sign out"
-              className="header-link"
-              color="gray"
-              leftSection={<IconLogout size={16} />}
-              onClick={() => void handleLogout()}
-              size="sm"
-              variant="subtle"
-            >
-              Sign out
-            </Button>
-          </Group>
-        )}
+            </>
+          )}
+          <ColorSchemeToggle />
+        </Group>
       </Group>
     </header>
   );

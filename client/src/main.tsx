@@ -4,7 +4,6 @@ import {
   defaultVariantColorsResolver,
   MantineProvider,
   parseThemeColor,
-  rgba,
   type VariantColorsResolver,
 } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
@@ -21,8 +20,8 @@ import App from './App.tsx';
 /**
  * Mantine tints its light variant with shade 6, which for the accent is a
  * deep green that comes out murky on a dark background. The accent's light
- * variant (light buttons, "OK" badges) uses the brighter shade 5 instead,
- * with shade 3 text.
+ * variant (light buttons, "OK" badges) uses the brighter shade 5 instead.
+ * The colours are CSS variables (App.css) so each colour scheme sets its own.
  */
 const variantColorResolver: VariantColorsResolver = (input) => {
   const defaults = defaultVariantColorsResolver(input);
@@ -31,12 +30,11 @@ const variantColorResolver: VariantColorsResolver = (input) => {
     theme: input.theme,
   });
   if (input.variant !== 'light' || parsed.color !== 'forest') return defaults;
-  const shades = input.theme.colors.forest;
   return {
     ...defaults,
-    background: rgba(shades[5], 0.18),
-    color: shades[3],
-    hover: rgba(shades[5], 0.26),
+    background: 'var(--accent-light-bg)',
+    color: 'var(--accent-light-text)',
+    hover: 'var(--accent-light-hover)',
   };
 };
 
@@ -71,6 +69,21 @@ const theme = createTheme({
       '#186A4A',
       '#13533A',
       '#0D3B29',
+    ],
+    // Light mode's surfaces, borders and grey text, which Mantine draws from
+    // gray: the cool neutral of the dark scale above, at the brightness of
+    // Mantine's own gray.
+    gray: [
+      '#FAFAFA',
+      '#F4F4F5',
+      '#EBEBED',
+      '#E0E0E3',
+      '#D0D0D4',
+      '#AEAEB4',
+      '#87878F',
+      '#4A4A51',
+      '#36363B',
+      '#212125',
     ],
   },
   components: {

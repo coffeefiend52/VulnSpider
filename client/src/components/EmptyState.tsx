@@ -19,7 +19,7 @@ export function EmptyState({ children, kind = 'clear' }: EmptyStateProps) {
     <Group c="dimmed" gap="xs" justify="center" mt="xl" wrap="nowrap">
       <Icon
         aria-hidden
-        color={kind === 'clear' ? 'var(--mantine-color-forest-4)' : undefined}
+        color={kind === 'clear' ? 'var(--brand-light)' : undefined}
         size={18}
         style={{ flexShrink: 0 }}
       />

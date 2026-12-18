@@ -40,7 +40,7 @@ export function PathCard({ isSelected, onClick, site, summary }: PathCardProps) 
         </Text>
       )}
       {summary.errors > 0 && (
-        <Group c="yellow.5" gap="xxs" wrap="nowrap">
+        <Group c="var(--mantine-color-yellow-text)" gap="xxs" wrap="nowrap">
           <IconAlertTriangle aria-hidden size={12} style={{ flexShrink: 0 }} />
           <Text inherit size="xs">
             {plural(summary.errors, 'analysis error')}
